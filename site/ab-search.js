@@ -4,7 +4,7 @@
  * 规则唯一来源：site/game.js（只读引用，不修改）。
  *   棋盘填满后结束；终局比较“间”（连通块数），黑先手贴 komi 间；
  *   黑方 adjusted = blackGroups + komi，白方 = whiteGroups；
- *   若 adjusted 相同（含原始间数相同/贴目后相同），后手白方获胜。
+ *   若 adjusted 相同（含原始间数相同/贴间后相同），后手白方获胜。
  *   因此从黑方视角的终局优势 = whiteGroups - blackGroups - komi。
  *
  * 本文件实现：
@@ -134,6 +134,9 @@ export class SearchEngine {
     }
 
     this.weights = normalizeWeights(options.weights);
+    this.eyeWeight = options.eyeWeight ?? 0;
+    this.diagPenalty = options.diagPenalty ?? 0;
+    this.lastRootScores = [];
     this.komi = options.komi ?? 0.5;
     this.komiScaled = Math.round(this.komi * 1000);
     this.useQSearch = options.qsearch ?? false;
@@ -469,6 +472,8 @@ export class SearchEngine {
     let adjW = 0;
     let safeB = 0;
     let safeW = 0;
+    let eyeB = 0;
+    let eyeW = 0;
 
     for (let mv = 0; mv < n; mv += 1) {
       if (board[mv] !== EMPTY) continue;
@@ -486,11 +491,12 @@ export class SearchEngine {
       let cntW = 0;
       let nB = 0;
       let nW = 0;
+      let nE = 0;
       for (let k = 0; k < 4; k += 1) {
         const cell = neighbors[base + k];
         if (cell < 0) continue;
         const color = board[cell];
-        if (color === EMPTY) continue;
+        if (color === EMPTY) { nE += 1; continue; }
         const group = gid[cell];
         if (color === BLACK) {
           nB += 1;
@@ -522,6 +528,8 @@ export class SearchEngine {
       adjW += nW;
       if (cntB > 0 && cntW === 0) safeB += 1;
       if (cntW > 0 && cntB === 0) safeW += 1;
+      if (nE === 0 && cntB > 0 && cntW === 0) eyeB += 1;
+      if (nE === 0 && cntW > 0 && cntB === 0) eyeW += 1;
     }
 
     const groupDiff = this.gcountW - this.gcountB;
@@ -530,7 +538,8 @@ export class SearchEngine {
       this.komiScaled +
       weights.merge * (mergeB - mergeW) +
       weights.adj * (adjB - adjW) +
-      weights.safe * (safeB - safeW)
+      weights.safe * (safeB - safeW) +
+      this.eyeWeight * (eyeW - eyeB)
     );
   }
 
@@ -546,7 +555,7 @@ export class SearchEngine {
 
   terminalScore(ply) {
     const turn = this.turnAtPly(ply);
-    // 黑方视角：白块 - 黑块 - 贴目（贴目按 1000 缩放）。
+    // 黑方视角：白块 - 黑块 - 贴间（贴间按 1000 缩放）。
     const blackAdvantage =
       this.weights.group * (this.gcountW - this.gcountB) - this.komiScaled;
     return turn === BLACK ? blackAdvantage : -blackAdvantage;
@@ -866,10 +875,40 @@ export class SearchEngine {
     return bestValue;
   }
 
+  ownDiagonalAlt(move, turn) {
+    if (this.diagPenalty <= 0) return -1;
+    const board = this.board;
+    const size = this.size;
+    const color = turn;
+    const row = Math.floor(move / size);
+    const col = move % size;
+    const pairs = [
+      [[-1, 0], [0, -1], [-1, -1]],
+      [[-1, 0], [0, 1], [-1, 1]],
+      [[1, 0], [0, -1], [1, -1]],
+      [[1, 0], [0, 1], [1, 1]],
+    ];
+    for (const [[dr1, dc1], [dr2, dc2], [ar, ac]] of pairs) {
+      const r1 = row + dr1;
+      const c1 = col + dc1;
+      const r2 = row + dr2;
+      const c2 = col + dc2;
+      if (r1 < 0 || r1 >= size || c1 < 0 || c1 >= size) continue;
+      if (r2 < 0 || r2 >= size || c2 < 0 || c2 >= size) continue;
+      if (board[r1 * size + c1] !== color || board[r2 * size + c2] !== color) continue;
+      const ar2 = row + ar;
+      const ac2 = col + ac;
+      if (ar2 < 0 || ar2 >= size || ac2 < 0 || ac2 >= size) continue;
+      if (board[ar2 * size + ac2] === EMPTY) return ar2 * size + ac2;
+    }
+    return -1;
+  }
+
   rootSearch(turn, depth) {
     this.iterBest = -1;
     this.iterBestVal = -INF;
     this.iterSearchedMoves = 0;
+    const rootScores = new Map();
     const count = this.genMoves(turn);
     if (count === 0) return this.terminalScore(0);
     const mvBuf = this.mvBuf(0);
@@ -912,11 +951,14 @@ export class SearchEngine {
       const mv = mvBuf[bi];
       ordBuf[bi] = -INF;
 
+      const diagonalAlt = this.ownDiagonalAlt(mv, turn);
       this.makeMove(mv, turn);
-      const value = -this.negamax(otherColor(turn), depth - 1, -beta, -alpha, 1);
+      let value = -this.negamax(otherColor(turn), depth - 1, -beta, -alpha, 1);
       this.undoMove();
+      if (diagonalAlt >= 0) value -= this.diagPenalty;
       this.iterSearchedMoves += 1;
 
+      rootScores.set(mv, value);
       if (value > bestValue) {
         bestValue = value;
         bestMove = mv;
@@ -928,6 +970,9 @@ export class SearchEngine {
     }
     this.iterBest = bestMove;
     this.iterBestVal = bestValue;
+    this.lastRootScores = [...rootScores.entries()]
+      .map(([move, score]) => ({ move, score }))
+      .sort((a, b) => b.score - a.score);
     return bestValue;
   }
 
@@ -1024,6 +1069,7 @@ export class SearchEngine {
     return {
       move: bestMove,
       score: bestValue,
+      rootScores: this.lastRootScores,
       depth: completedDepth,
       partial,
       nodes: this.nodes,

@@ -1,5 +1,5 @@
-import { analyzeGroups, judgeScores, BLACK, WHITE, EMPTY } from './game.js?v=1.9.14';
-import { chooseSearchMove } from './ab-search.js?v=1.9.14';
+import { analyzeGroups, judgeScores, BLACK, WHITE, EMPTY } from './game.js?v=1.9.16';
+import { chooseCanonicalMove, filterOwnEyes } from './ai-common.js?v=1.9.16';
 
 const neighborsOf = (index, size) => {
   const row = Math.floor(index / size);
@@ -232,34 +232,28 @@ function estimateCandidates(board, starter, size, komi, timeLimit) {
 
 function analyzeAbCandidates(board, starter, size, komi, timeLimit) {
   const started = performance.now();
-  const roots = rootCandidates(board, size, starter).slice(0, 6);
-  const perMove = Math.max(300, Math.floor(timeLimit / Math.max(1, roots.length)));
-  const out = [];
-  let totalNodes = 0;
-  for (const root of roots) {
-    const next = board.slice();
-    next[root.index] = starter;
-    try {
-      const result = chooseSearchMove(next, starter === BLACK ? WHITE : BLACK, {
-        size,
-        komi,
-        timeMs: perMove,
-        maxDepth: 12,
-        ttBits: 16,
-      });
-      totalNodes += Number(result.nodes || 0);
-      out.push({
-        index: root.index,
-        score: -result.score / 1000,
-        depth: result.depth,
-        nodes: result.nodes,
-      });
-    } catch (error) {
-      // Skip a failed candidate; other candidates still usable.
-    }
-  }
-  out.sort((a, b) => b.score - a.score);
-  return { candidates: out.slice(0, 3), ms: performance.now() - started, perMove, totalNodes, rootCount: roots.length };
+  const result = chooseCanonicalMove(board, starter, {
+    size,
+    komi,
+    timeMs: timeLimit,
+    maxDepth: 12,
+    ttBits: 16,
+  });
+  let roots = Array.isArray(result.rootScores) ? result.rootScores : [];
+  if (!roots.length && result.move >= 0) roots = [{ move: result.move, score: result.score }];
+  const filtered = filterOwnEyes(roots, board, size, starter);
+  const candidates = filtered.slice(0, 3).map((root) => ({
+    index: root.move,
+    score: root.score / 1000,
+    depth: result.depth,
+    nodes: result.nodes,
+  }));
+  return {
+    candidates,
+    ms: performance.now() - started,
+    totalNodes: result.nodes,
+    rootCount: filtered.length,
+  };
 }
 
 
@@ -271,7 +265,7 @@ export function analyzePosition(board, starter, size, komi, options = {}) {
     return { kind: 'exact', winner: result.winner, isDraw: result.isDraw, margin: Math.abs(result.adjustedScores.black - result.adjustedScores.white), empty: 0, ms: 0 };
   }
   const exactLimit = options.exactLimit ?? 2500;
-  if (empty <= 26) {
+  if (empty <= 36) {
     const exact = solveStructured(board, starter, size, komi, exactLimit);
     if (exact.solved) return { kind: 'exact', ...exact };
   }

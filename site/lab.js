@@ -9,8 +9,8 @@ import {
   formatNumber,
   judgeScores,
 } from './game.js?v=1.9.3';
-import { findSecondLineEyeShapes, describeEyeShape } from './eye-model.js?v=lab32';
-import { chooseSearchMove } from './ab-search.js?v=lab32';
+import { findSecondLineEyeShapes, describeEyeShape } from './eye-model.js?v=lab33';
+import { chooseCanonicalMove } from './ai-common.js?v=lab33';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -1129,8 +1129,8 @@ function placeAiMove(index, color) {
 
 function chooseDeepAbMove(board, size, color, komi, timeLimit = 1000) {
   try {
-    const result = chooseSearchMove(board, color, { size, komi, timeMs: timeLimit, maxDepth: 12 });
-    if (result.move >= 0 && !ownEyePoints(board, size, color).has(result.move)) return result.move;
+    const result = chooseCanonicalMove(board, color, { size, komi, timeMs: timeLimit, maxDepth: 12, ttBits: 12 });
+    if (result.move >= 0) return result.move;
   } catch (error) {
     // Fall through to the simple AB with eye filtering.
   }
