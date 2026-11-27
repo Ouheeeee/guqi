@@ -1,5 +1,5 @@
-import { chooseSearchMove } from './ab-search.js?v=1.9.16';
-import { EMPTY } from './game.js?v=1.9.16';
+import { chooseSearchMove } from './ab-search.js?v=1.9.17';
+import { EMPTY } from './game.js?v=1.9.17';
 
 export function ownEyePoints(board, size, color) {
   const seen = new Uint8Array(board.length);

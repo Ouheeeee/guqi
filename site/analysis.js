@@ -1,5 +1,5 @@
-import { analyzeGroups, judgeScores, BLACK, WHITE, EMPTY } from './game.js?v=1.9.16';
-import { chooseCanonicalMove, filterOwnEyes } from './ai-common.js?v=1.9.16';
+import { analyzeGroups, judgeScores, BLACK, WHITE, EMPTY } from './game.js?v=1.9.17';
+import { chooseCanonicalMove, filterOwnEyes } from './ai-common.js?v=1.9.17';
 
 const neighborsOf = (index, size) => {
   const row = Math.floor(index / size);

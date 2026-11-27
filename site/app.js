@@ -25,7 +25,7 @@ import {
   startGame,
   undoMove,
   colorName,
-} from './game.js?v=1.9.16';
+} from './game.js?v=1.9.17';
 import { analyzePosition } from './analysis.js?v=1.9.4';
 import {
   accountUrl,
@@ -1203,7 +1203,7 @@ async function handleAnalyze() {
         const move = document.createElement('b');
         move.textContent = coordinateLabel(candidate.index, game.size);
         const score = document.createElement('span');
-        score.textContent = `${candidate.score > 0 ? '+' : ''}${formatNumber(candidate.score)} 间`;
+        score.textContent = `内部 ${candidate.score > 0 ? '+' : ''}${formatNumber(candidate.score)}`;
         const depth = document.createElement('em');
         depth.textContent = `#${index + 1} · 深 ${candidate.depth}`;
         row.append(move, score, depth);
@@ -1214,11 +1214,11 @@ async function handleAnalyze() {
     } else if (result.kind === 'ab') {
       const move = result.move >= 0 ? coordinateLabel(result.move, game.size) : '无';
       const score = Number(result.score || 0);
-      const scoreText = `${score > 0 ? '+' : ''}${formatNumber(score)} 间`;
+      const scoreText = `${score > 0 ? '+' : ''}${formatNumber(score)}`;
       dom.analysisVerdict.innerHTML = `<strong>AB 选点参考</strong> · ${move}`;
       dom.analysisWinbar.hidden = true;
       dom.analysisCandidates.hidden = true;
-      dom.analysisMeta.textContent = `5 秒 Alpha-Beta · 深度 ${result.depth} · ${Number(result.nodes || 0).toLocaleString()} 节点 · 当前方评分 ${scoreText}`;
+      dom.analysisMeta.textContent = `5 秒 Alpha-Beta · 深度 ${result.depth} · ${Number(result.nodes || 0).toLocaleString()} 节点 · 当前方内部评分 ${scoreText}`;
     } else if (result.kind === 'exact') {
       const draw = result.isDraw || result.winner === null;
       const label = draw ? '平局' : result.winner === BLACK ? '黑胜' : '白胜';
