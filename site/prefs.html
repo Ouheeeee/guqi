@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>孤棋 · 选点偏好</title>
+<link rel="stylesheet" href="./prefs.css?v=1.0.0">
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>孤棋 · 选点偏好</h1>
+    <p>随机局面。选一个 AI 选点，或自己点一个。结果只保存在本机，可导出。</p>
+  </div>
+  <div class="stats"><span id="progress">0</span> / <span id="total">0</span></div>
+</header>
+<main class="layout">
+  <section class="board-panel">
+    <div class="board-head">
+      <span id="turnLabel"></span>
+      <span id="positionLabel"></span>
+    </div>
+    <div id="board" class="board"></div>
+  </section>
+  <aside class="side">
+    <h2>AI 选点</h2>
+    <div id="candidates" class="candidates"></div>
+    <div class="selected-box">
+      <span>你的选择</span>
+      <strong id="selectedLabel">未选</strong>
+    </div>
+    <div class="actions">
+      <button id="submit" class="btn primary" disabled>记录并下一题</button>
+      <button id="skip" class="btn ghost">换一个</button>
+      <button id="export" class="btn ghost">导出 JSON</button>
+    </div>
+    <p class="note">样本很少，只用于人工校准，不用于训练大模型。</p>
+    <p id="status" class="status"></p>
+  </aside>
+</main>
+<script type="module" src="./prefs.js?v=1.0.0"></script>
+</body>
+</html>
