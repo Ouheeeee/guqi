@@ -1,6 +1,6 @@
-import { chooseSearchMove } from './ab-search.js?v=1.9.19';
-import { EMPTY, BLACK, WHITE } from './game.js?v=1.9.19';
-import { analyzeGroups } from './game.js?v=1.9.19';
+import { chooseSearchMove } from './ab-search.js?v=1.9.20';
+import { EMPTY, BLACK, WHITE } from './game.js?v=1.9.20';
+import { analyzeGroups } from './game.js?v=1.9.20';
 
 export function ownEyePoints(board, size, color) {
   const seen = new Uint8Array(board.length);

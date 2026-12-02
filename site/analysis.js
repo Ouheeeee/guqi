@@ -1,5 +1,5 @@
-import { analyzeGroups, judgeScores, BLACK, WHITE, EMPTY } from './game.js?v=1.9.19';
-import { chooseCanonicalMove, filterOwnEyes, filterWastedConnects } from './ai-common.js?v=1.9.19';
+import { analyzeGroups, judgeScores, BLACK, WHITE, EMPTY } from './game.js?v=1.9.20';
+import { chooseCanonicalMove, filterOwnEyes, filterWastedConnects } from './ai-common.js?v=1.9.20';
 
 const neighborsOf = (index, size) => {
   const row = Math.floor(index / size);
@@ -284,7 +284,7 @@ function analyzeAbCandidates(board, starter, size, komi, timeLimit) {
   let roots = Array.isArray(result.rootScores) ? result.rootScores : [];
   if (!roots.length && result.move >= 0) roots = [{ move: result.move, score: result.score }];
   const filtered = filterOwnEyes(roots, board, size, starter);
-  const candidates = diversifyCandidates(filtered, board, size, starter).map((root) => ({
+  const candidates = filtered.slice(0, 3).map((root) => ({
     index: root.move,
     score: root.score / 1000,
     depth: result.depth,
