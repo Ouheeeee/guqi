@@ -8,7 +8,7 @@ import {
   coordinateLabel,
   resultLabel,
   resultDescription,
-} from './game.js?v=1.9.17';
+} from './game.js?v=1.9.19';
 import {
   accountUrl,
   initAccountLink,

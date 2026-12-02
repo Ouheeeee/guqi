@@ -1,5 +1,5 @@
-import { analyzeGroups, judgeScores, BLACK, WHITE, EMPTY } from './game.js?v=1.9.17';
-import { chooseCanonicalMove, filterOwnEyes } from './ai-common.js?v=1.9.17';
+import { analyzeGroups, judgeScores, BLACK, WHITE, EMPTY } from './game.js?v=1.9.19';
+import { chooseCanonicalMove, filterOwnEyes, filterWastedConnects } from './ai-common.js?v=1.9.19';
 
 const neighborsOf = (index, size) => {
   const row = Math.floor(index / size);
@@ -230,6 +230,48 @@ function estimateCandidates(board, starter, size, komi, timeLimit) {
   return { candidates: results.slice(0, 3), best, samples: total, ms: performance.now() - started, empty: countEmpty(board) };
 }
 
+function ownConnectMove(board, size, move, color) {
+  const row = Math.floor(move / size);
+  const col = move % size;
+  const pairs = [[[-1, 0], [0, -1]], [[-1, 0], [0, 1]], [[1, 0], [0, -1]], [[1, 0], [0, 1]]];
+  for (const [[dr1, dc1], [dr2, dc2]] of pairs) {
+    const r1 = row + dr1, c1 = col + dc1, r2 = row + dr2, c2 = col + dc2;
+    if (r1 < 0 || r1 >= size || c1 < 0 || c1 >= size) continue;
+    if (r2 < 0 || r2 >= size || c2 < 0 || c2 >= size) continue;
+    if (board[r1 * size + c1] === color && board[r2 * size + c2] === color) return true;
+  }
+  return false;
+}
+
+function opponentContact(board, size, move, color) {
+  const row = Math.floor(move / size), col = move % size;
+  const opponent = color === 1 ? 2 : 1;
+  for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    const nr = row + dr, nc = col + dc;
+    if (nr >= 0 && nr < size && nc >= 0 && nc < size && board[nr * size + nc] === opponent) return true;
+  }
+  return false;
+}
+
+function diversifyCandidates(candidates, board, size, color) {
+  const marked = candidates.map((candidate) => {
+    const move = candidate.move ?? candidate.index;
+    const self = ownConnectMove(board, size, move, color);
+    const contact = opponentContact(board, size, move, color);
+    return { ...candidate, index: move, move, kind: self ? '自粘' : contact ? '接触' : '外侧' };
+  });
+  const picked = [];
+  const add = (candidate) => {
+    if (!candidate || picked.some((x) => x.index === candidate.index) || picked.length >= 5) return;
+    picked.push(candidate);
+  };
+  add(marked[0]);
+  add(marked.find((c) => c.kind !== '自粘'));
+  add(marked.find((c) => c.kind === '接触'));
+  for (const c of marked) add(c);
+  return picked.slice(0, 5);
+}
+
 function analyzeAbCandidates(board, starter, size, komi, timeLimit) {
   const started = performance.now();
   const result = chooseCanonicalMove(board, starter, {
@@ -242,11 +284,12 @@ function analyzeAbCandidates(board, starter, size, komi, timeLimit) {
   let roots = Array.isArray(result.rootScores) ? result.rootScores : [];
   if (!roots.length && result.move >= 0) roots = [{ move: result.move, score: result.score }];
   const filtered = filterOwnEyes(roots, board, size, starter);
-  const candidates = filtered.slice(0, 3).map((root) => ({
+  const candidates = diversifyCandidates(filtered, board, size, starter).map((root) => ({
     index: root.move,
     score: root.score / 1000,
     depth: result.depth,
     nodes: result.nodes,
+    kind: root.kind,
   }));
   return {
     candidates,

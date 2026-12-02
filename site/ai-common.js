@@ -1,5 +1,6 @@
-import { chooseSearchMove } from './ab-search.js?v=1.9.17';
-import { EMPTY } from './game.js?v=1.9.17';
+import { chooseSearchMove } from './ab-search.js?v=1.9.19';
+import { EMPTY, BLACK, WHITE } from './game.js?v=1.9.19';
+import { analyzeGroups } from './game.js?v=1.9.19';
 
 export function ownEyePoints(board, size, color) {
   const seen = new Uint8Array(board.length);
@@ -30,6 +31,75 @@ export function ownEyePoints(board, size, color) {
     if (!bad) for (const cell of cells) eyes.add(cell);
   }
   return eyes;
+}
+
+function diagonalOwnConnect(board, size, move, color) {
+  const row = Math.floor(move / size);
+  const col = move % size;
+  const pairs = [
+    [[-1, 0], [0, -1], [-1, -1]],
+    [[-1, 0], [0, 1], [-1, 1]],
+    [[1, 0], [0, -1], [1, -1]],
+    [[1, 0], [0, 1], [1, 1]],
+  ];
+  for (const [[dr1, dc1], [dr2, dc2], [ar, ac]] of pairs) {
+    const r1 = row + dr1;
+    const c1 = col + dc1;
+    const r2 = row + dr2;
+    const c2 = col + dc2;
+    const ar2 = row + ar;
+    const ac2 = col + ac;
+    if (r1 < 0 || r1 >= size || c1 < 0 || c1 >= size) continue;
+    if (r2 < 0 || r2 >= size || c2 < 0 || c2 >= size) continue;
+    if (ar2 < 0 || ar2 >= size || ac2 < 0 || ac2 >= size) continue;
+    if (board[r1 * size + c1] !== color || board[r2 * size + c2] !== color) continue;
+    if (board[ar2 * size + ac2] !== EMPTY) continue;
+    return { alt: ar2 * size + ac2, a: r1 * size + c1, b: r2 * size + c2 };
+  }
+  return null;
+}
+
+function opponentNear(board, size, index, opponent) {
+  const r = Math.floor(index / size);
+  const c = index % size;
+  for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    const nr = r + dr;
+    const nc = c + dc;
+    if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+    if (board[nr * size + nc] === opponent) return true;
+  }
+  return false;
+}
+
+function libertyCount(board, size, groupId, groupIndex) {
+  const seen = new Set();
+  for (let i = 0; i < board.length; i += 1) {
+    if (groupIndex[i] !== groupId) continue;
+    const r = Math.floor(i / size), c = i % size;
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const nr = r + dr, nc = c + dc;
+      if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+      if (board[nr * size + nc] === EMPTY) seen.add(nr * size + nc);
+    }
+  }
+  return seen.size;
+}
+
+function isNonForcedSelfConnect(board, size, move, color) {
+  const pair = diagonalOwnConnect(board, size, move, color);
+  if (!pair) return false;
+  const analysis = analyzeGroups(board, size);
+  const ga = analysis.groupIndex[pair.a];
+  const gb = analysis.groupIndex[pair.b];
+  if (ga === gb) return false;
+  const opponent = color === BLACK ? WHITE : BLACK;
+  if (opponentNear(board, size, move, opponent) || opponentNear(board, size, pair.alt, opponent)) return false;
+  return libertyCount(board, size, ga, analysis.groupIndex) >= 2 && libertyCount(board, size, gb, analysis.groupIndex) >= 2;
+}
+
+export function filterWastedConnects(candidates, board, size, color) {
+  const safe = candidates.filter((candidate) => !isNonForcedSelfConnect(board, size, candidate.move, color));
+  return safe.length ? safe : candidates;
 }
 
 export function filterOwnEyes(candidates, board, size, color) {

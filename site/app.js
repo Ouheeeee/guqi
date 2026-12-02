@@ -25,7 +25,7 @@ import {
   startGame,
   undoMove,
   colorName,
-} from './game.js?v=1.9.17';
+} from './game.js?v=1.9.19';
 import { analyzePosition } from './analysis.js?v=1.9.4';
 import {
   accountUrl,
@@ -1205,7 +1205,7 @@ async function handleAnalyze() {
         const score = document.createElement('span');
         score.textContent = `内部 ${candidate.score > 0 ? '+' : ''}${formatNumber(candidate.score)}`;
         const depth = document.createElement('em');
-        depth.textContent = `#${index + 1} · 深 ${candidate.depth}`;
+        depth.textContent = `#${index + 1} · ${candidate.kind || ''} · 深 ${candidate.depth}`;
         row.append(move, score, depth);
         dom.analysisCandidates.append(row);
       }
