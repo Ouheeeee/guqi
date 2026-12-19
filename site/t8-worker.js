@@ -1,20 +1,22 @@
-import { Context, Policy, Value, T8Engine } from './t8-engine.js';
+import { Context, Policy, Value, T8Engine } from './t8-engine.js?v=claude10';
 
 const engines = new Map();
 let loading = new Map();
 
+async function gunzip(buf) {
+  if (typeof DecompressionStream === 'function') {
+    const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return await new Response(stream).arrayBuffer();
+  }
+  return buf;
+}
+
 async function fetchWeights(name) {
   const base = new URL('./t8/', import.meta.url);
-  // Prefer gzip: 1 MB value -> 62 KB, 512 KB policy -> 284 KB.
   try {
     const r = await fetch(new URL(`${name}.gz`, base), { cache: 'force-cache' });
     if (!r.ok) throw new Error('gz missing');
-    const buf = await r.arrayBuffer();
-    if (typeof DecompressionStream === 'function') {
-      const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
-      return await new Response(stream).arrayBuffer();
-    }
-    return buf;
+    return await gunzip(await r.arrayBuffer());
   } catch (error) {
     const r = await fetch(new URL(`${name}.bin`, base), { cache: 'force-cache' });
     if (!r.ok) throw new Error(`${name} load failed`);
@@ -22,12 +24,23 @@ async function fetchWeights(name) {
   }
 }
 
+async function fetchPolicy(size) {
+  const base = new URL('./t8/', import.meta.url);
+  try {
+    const r = await fetch(new URL(`net-g8-${size}.q8.gz`, base), { cache: 'force-cache' });
+    if (!r.ok) throw new Error('q8 missing');
+    return Policy.fromQuantized(await gunzip(await r.arrayBuffer()));
+  } catch (error) {
+    return Policy.fromBuffer(await fetchWeights(`net-g8-${size}`), size);
+  }
+}
+
 async function getEngine(size) {
   if (engines.has(size)) return engines.get(size);
   if (!loading.has(size)) {
     loading.set(size, (async () => {
-      const [pb, vb] = await Promise.all([fetchWeights(`net-g8-${size}`), fetchWeights('t8trust')]);
-      const engine = new T8Engine(new Context(size), Policy.fromBuffer(pb, size), new Value(vb));
+      const [policy, vb] = await Promise.all([fetchPolicy(size), fetchWeights('t8trust')]);
+      const engine = new T8Engine(new Context(size), policy, new Value(vb));
       engines.set(size, engine);
       return engine;
     })());

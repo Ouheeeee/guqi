@@ -11,7 +11,7 @@ import {
 } from './game.js?v=1.9.22';
 import { findSecondLineEyeShapes, describeEyeShape } from './eye-model.js?v=review3';
 import { chooseCanonicalMove } from './ai-common.js?v=review3';
-import { createT8Client } from './t8-client.js';
+import { createT8Client } from './t8-client.js?v=claude10';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -81,6 +81,7 @@ let t8Epoch = 0;
 let t8Controllers = [];
 let winrateEpoch = 0;
 let winrateController = null;
+let autoWinPending = false;
 let trialMoves = [];
 let lastT8Win = null;
 let aiLevel = 'mcts';
@@ -963,8 +964,8 @@ function startBoardAnalysis() {
   if (aiMode || !source || ended || busy) return;
   abortT8();
   abortWinrate();
+  autoWinPending = true;
   startT8Candidates();
-  runT8Winrate({ auto: true });
 }
 
 function applyT8Top(data, ms) {
@@ -987,6 +988,10 @@ function applyT8Top(data, ms) {
   }
   dom.meta.textContent = `T8 · ${data.work.toLocaleString()} 节点 · ${data.us} µs · ${source.size} 路 · ${ms}ms${data.exact ? ' · 精确' : ''}`;
   renderBoard();
+  if (autoWinPending) {
+    autoWinPending = false;
+    runT8Winrate({ auto: true });
+  }
 }
 
 function startT8Candidates() {

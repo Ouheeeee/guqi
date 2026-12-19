@@ -153,6 +153,20 @@ export class Policy {
     }
     return new Policy(q1, q2);
   }
+  static fromQuantized(buf) {
+    const dv = new DataView(buf);
+    const lo = dv.getFloat32(0, true);
+    const scale = dv.getFloat32(4, true);
+    const q8 = new Uint8Array(buf, 8, 131072);
+    const q1 = new Float32Array(65536);
+    const q2 = new Float32Array(65536);
+    for (let i = 0; i < 65536; i += 1) {
+      q1[i] = lo + q8[i] * scale;
+      const j = ((i & 0x5555) << 1) | ((i & 0xaaaa) >> 1);
+      q2[i] = lo + q8[65536 + j] * scale;
+    }
+    return new Policy(q1, q2);
+  }
 }
 
 export class Value {

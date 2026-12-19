@@ -26,7 +26,7 @@ import {
   undoMove,
   colorName,
 } from './game.js?v=1.9.20';
-import { createT8Client } from './t8-client.js';
+import { createT8Client } from './t8-client.js?v=claude10';
 import {
   accountUrl,
   getSavedGame,
