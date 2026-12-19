@@ -302,7 +302,7 @@ body .board .cell::before {
   background: #234535;
   opacity: 0;
 }
-body .board .cell.star::before { opacity: 0.9; }
+body .board .cell.star::before { opacity: 0; }
 
 body .stone-black {
   background: radial-gradient(circle at 35% 27%, #7c847d 0%, #3c413d 26%, #161917 62%, #050605 100%);
@@ -464,4 +464,130 @@ body .cell .t8-actual-frame-white { border-color: #fffdf7; box-shadow: none; }
   h1 { font-size: 34px; }
   .ai-side { grid-template-columns: 1fr; }
   .lab-board-card { padding: 0 !important; }
+}
+
+/* ==========================================================================
+   Editorial grid v2 — index rail / asymmetric columns / quiet motion
+   ========================================================================== */
+
+.topbar, .page, .footer { width: min(calc(100% - 96px), 1320px); }
+
+.page {
+  grid-template-columns: 126px minmax(0, 1fr) 344px;
+  gap: 42px;
+  padding-top: 42px;
+  padding-bottom: 78px;
+}
+.lab-main, .ai-main {
+  width: min(calc(100% - 96px), 1320px);
+  grid-template-columns: 126px minmax(0, 1fr) 344px;
+  gap: 42px;
+  padding-top: 42px;
+  padding-bottom: 78px;
+}
+.board-panel, .lab-board-card, .ai-board-card { grid-column: 2; }
+.sidebar, .lab-side, .ai-side { grid-column: 3; }
+
+.index-rail {
+  grid-column: 1;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  min-height: 660px;
+  padding: 6px 28px 20px 0;
+  border-right: 1px solid var(--line);
+}
+.index-rail-no {
+  font-family: var(--serif);
+  font-size: 64px;
+  font-weight: 400;
+  line-height: 0.92;
+  letter-spacing: -0.045em;
+  color: var(--ink);
+}
+.index-rail-name {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-family: var(--serif);
+  font-size: 13px;
+  letter-spacing: 0.34em;
+  line-height: 1;
+  color: var(--graphite);
+  padding-left: 2px;
+}
+.index-rail-rule { width: 26px; height: 2px; background: var(--accent); }
+.index-rail-meta {
+  margin-top: auto;
+  color: var(--muted-soft);
+  font-family: var(--mono);
+  font-size: 7px;
+  line-height: 1.9;
+  letter-spacing: 0.15em;
+}
+
+.board-head { position: relative; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.board-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 42px;
+  height: 2px;
+  background: var(--accent);
+}
+.lab-head { position: relative; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.lab-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 42px;
+  height: 2px;
+  background: var(--accent);
+}
+.ai-head { position: relative; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.ai-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 42px;
+  height: 2px;
+  background: var(--accent);
+}
+
+.board-shell, .board-shell.lab-shell {
+  padding: 16px 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: rgba(248, 246, 239, 0.38);
+}
+.board-foot { padding-top: 2px; }
+.match-rail { border-bottom: 1px solid var(--line); padding-bottom: 11px; margin-bottom: 14px; }
+
+.lab-side, .ai-side { gap: 0; }
+.ai-board-card .board-shell.lab-shell { padding: 16px; }
+
+/* Quiet motion */
+@keyframes quiet-fade { from { opacity: 0; } to { opacity: 1; } }
+body .board.board-fresh .stone,
+body .stone.just-moved { animation: quiet-fade 220ms ease both; }
+body .stone { transition: opacity 200ms ease; }
+
+@media (max-width: 1120px) {
+  .page, .lab-main, .ai-main {
+    grid-template-columns: 1fr !important;
+    width: min(calc(100% - 56px), 760px);
+    gap: 28px;
+  }
+  .index-rail { display: none; }
+  .board-panel, .lab-board-card, .ai-board-card, .sidebar, .lab-side, .ai-side { grid-column: 1; }
+  .ai-side { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+}
+@media (max-width: 620px) {
+  .topbar, .page, .lab-main, .ai-main, .footer, .online-main { width: calc(100% - 32px); }
+  .board-shell, .board-shell.lab-shell { padding: 8px 8px 10px; }
+  .ai-side { grid-template-columns: 1fr; }
 }
