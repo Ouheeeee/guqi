@@ -465,10 +465,13 @@ body .stone { transition: opacity 180ms ease; }
 
 /* ---------- top-3 candidate markers: black outline ---------------------- */
 body .lab-board .cell .t8-mark,
-body .board .cell .t8-mark,
+body .board .cell .t8-mark {
+  border: 2px solid #0b1f14 !important;
+  box-shadow: 0 1px 4px rgba(47, 50, 36, 0.24) !important;
+}
 body .lab-board .cell .t8-mark.t8-side-white,
 body .board .cell .t8-mark.t8-side-white {
-  border: 2px solid #0b1f14 !important;
+  border-color: #ffffff !important;
   box-shadow: 0 1px 4px rgba(47, 50, 36, 0.24) !important;
 }
 body .lab-board .cell .t8-rank-1 { background: #2f9e62 !important; opacity: 0.96 !important; }
