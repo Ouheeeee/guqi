@@ -8,9 +8,9 @@ import {
   createGame,
   formatNumber,
   judgeScores,
-} from './game.js?v=1.9.3';
-import { findSecondLineEyeShapes, describeEyeShape } from './eye-model.js?v=lab33';
-import { chooseCanonicalMove } from './ai-common.js?v=lab33';
+} from './game.js?v=1.9.22';
+import { findSecondLineEyeShapes, describeEyeShape } from './eye-model.js?v=review3';
+import { chooseCanonicalMove } from './ai-common.js?v=review3';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -41,10 +41,15 @@ const dom = {
   phase: $('#labPhase'),
   judge: $('#labJudge'),
   analyze: $('#labAnalyze'),
+  t8: $('#labT8'),
+  t8win: $('#labT8Win'),
+  trialUndo: $('#labTrialUndo'),
+  trialClear: $('#labTrialClear'),
   verdict: $('#labVerdict'),
   winbar: $('#labWinbar'),
   winBlack: $('#labWinBlack'),
   winWhite: $('#labWinWhite'),
+  winDraw: $('#labWinDraw'),
   candidates: $('#labCandidates'),
   meta: $('#labMeta'),
 };
@@ -68,7 +73,34 @@ let aiMode = false;
 let aiHumanColor = BLACK;
 let aiThinking = false;
 let aiTimer = null;
+let t8Marks = new Map();
+let t8Best = null;
+let t8Available = false;
+let t8Epoch = 0;
+let t8Controllers = [];
+let winrateEpoch = 0;
+let winrateController = null;
+let trialMoves = [];
+let lastT8Win = null;
 let aiLevel = 'mcts';
+const t8Option = dom.aiLevel.querySelector('option[value="t8"]');
+if (t8Option) {
+  fetch('/api/t8/health', { cache: 'no-store' }).then((r) => {
+    if (!r.ok) throw new Error('no t8');
+    t8Available = true;
+    if (dom.t8) dom.t8.hidden = false;
+    if (dom.t8win) dom.t8win.hidden = false;
+    if (!aiMode && source && !ended) startBoardAnalysis();
+  }).catch(() => { t8Option.remove(); enableOfflineReview(); });
+}
+
+function enableOfflineReview() {
+  if (dom.judge) { dom.judge.hidden = false; dom.judge.textContent = '离线判定'; }
+  if (dom.analyze) { dom.analyze.hidden = false; dom.analyze.textContent = '离线评估'; }
+  if (dom.t8) dom.t8.hidden = true;
+  if (dom.t8win) dom.t8win.hidden = true;
+  if (dom.verdict) dom.verdict.replaceChildren(makeElement('p', '', '本地 T8 未连接；可点「离线判定」或「离线评估」。'));
+}
 
 function otherColor(color) {
   return color === BLACK ? WHITE : BLACK;
@@ -131,7 +163,21 @@ function renderBoard() {
       cell.append(stone);
       cell.setAttribute('aria-label', `${coordinateLabel(index, size)}，${colorName(value)}`);
     } else {
-      cell.setAttribute('aria-label', `${coordinateLabel(index, size)}，空位`);
+      const isBest = t8Best && t8Best.move === index;
+      const rank = t8Marks.get(index);
+      if (rank) {
+        const mark = makeElement('span', `t8-mark t8-rank-${rank} ${turn === BLACK ? 't8-side-black' : 't8-side-white'}`);
+        cell.append(mark);
+      }
+      if (isBest) {
+        if (rank) {
+          cell.append(makeElement('span', `t8-actual t8-actual-${t8Best.side === BLACK ? 'black' : 'white'}`));
+        } else {
+          cell.append(makeElement('span', `t8-actual-frame t8-actual-frame-${t8Best.side === BLACK ? 'black' : 'white'}`));
+        }
+      }
+      const label = isBest ? '，T8 实际下一手' : (t8Marks.has(index) ? `，T8 第${t8Marks.get(index)}选` : '');
+      cell.setAttribute('aria-label', `${coordinateLabel(index, size)}，空位${label}`);
     }
   }
   dom.stepLabel.textContent = `第 ${step} / ${source.history.length} 手`;
@@ -164,8 +210,16 @@ function renderStats() {
   dom.phase.textContent = eyeText ? `${basePhase} · 二线眼位 ${eyeText}` : basePhase;
 }
 
+function recordNextMark() {
+  if (!source || aiMode || ended || trialMoves.length || step >= source.history.length) return null;
+  const next = source.history[step];
+  if (!next || !Number.isInteger(next.index)) return null;
+  return { move: next.index, side: next.color };
+}
+
 function setStep(nextStep) {
   if (!source) return;
+  abortT8();
   step = Math.max(0, Math.min(source.history.length, Number(nextStep) || 0));
   position = source.start.slice();
   for (let index = 0; index < step; index += 1) {
@@ -174,14 +228,26 @@ function setStep(nextStep) {
   }
   turn = step % 2 === 0 ? BLACK : WHITE;
   ended = source.ended && step === source.history.length;
+  t8Marks = new Map();
+  t8Best = null;
+  trialMoves = [];
+  lastT8Win = null;
+  updateTrialButtons();
   renderBoard();
   renderStats();
   clearOutput();
-  if (ended) showExact();
+  if (ended) {
+    showExact();
+  } else {
+    t8Best = recordNextMark();
+    if (t8Best) renderBoard();
+    if (!aiMode && t8Available) startBoardAnalysis();
+  }
 }
 
 function clearOutput() {
-  dom.verdict.replaceChildren(makeElement('p', '', '点「自动判定」得到精确结果或 AI 估计。'));
+  if (t8Marks.size || t8Best) { t8Marks = new Map(); t8Best = null; renderBoard(); }
+  dom.verdict.replaceChildren(makeElement('p', '', 'T8 选点和胜率会自动计算；也可点下方按钮手动重算。'));
   dom.winbar.hidden = true;
   dom.candidates.replaceChildren();
   dom.meta.textContent = '';
@@ -765,6 +831,7 @@ function showEstimate(estimateResult, note = '') {
   dom.verdict.children[1].textContent = `${leadText.replace('平均','')}；这是最佳候选的 ${estimateResult.best.rollouts} 局结果，总计 ${estimateResult.total} 局。不是精确解。${note ? ` ${note}` : ''}`;
   dom.winbar.hidden = false;
   dom.winBlack.style.width = `${blackPct}%`;
+  dom.winDraw.style.width = '0%';
   dom.winWhite.style.width = `${whitePct}%`;
   dom.candidates.replaceChildren();
   for (const [index, candidate] of estimateResult.results.entries()) {
@@ -775,6 +842,186 @@ function showEstimate(estimateResult, note = '') {
     dom.candidates.append(item);
   }
   dom.meta.textContent = `${estimateResult.candidates} 个候选 · 共 ${estimateResult.total.toLocaleString()} 局 · 约 ${estimateResult.perCandidate} 局/候选 · ${Math.round(estimateResult.ms)} ms · ${source.size} 路 · 策略：${policy}`;
+}
+
+async function runT8Winrate({ auto = false } = {}) {
+  if (!source || ended) return;
+  if (!auto && busy) return;
+  if (auto && busy) return;
+  abortWinrate();
+  const epoch = winrateEpoch;
+  const snapshotBoard = position.slice();
+  const snapshotTurn = turn;
+  const snapshotSize = source.size;
+  const ctrl = new AbortController();
+  winrateController = ctrl;
+  if (!auto) busy = true;
+  dom.t8win.disabled = true;
+  dom.verdict.replaceChildren(makeElement('p', '', 'T8 自对弈统计中…'));
+  dom.winbar.hidden = true;
+  dom.meta.textContent = '';
+  try {
+    const res = await fetch('/api/t8/winrate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      signal: ctrl.signal,
+      body: JSON.stringify({ size: snapshotSize, board: snapshotBoard, turn: snapshotTurn, games: 500, ms: 2, timeLimitMs: 6000 }),
+    });
+    const data = await res.json();
+    if (!data || data.error) throw new Error(data?.error || 'no result');
+    if (epoch !== winrateEpoch) return;
+    if (data.exact) {
+      const label = data.isDraw ? '平局' : (data.winner === 1 ? '黑胜' : '白胜');
+      dom.verdict.replaceChildren(makeElement('p', '', ''),
+        makeElement('p', '', ''));
+      dom.verdict.children[0].innerHTML = `<strong class="is-exact">精确官子</strong> · ${label}`;
+      dom.verdict.children[1].textContent = `当前局面已精确求解，不运行 T8 自对弈；精确求解 ${data.exactMs}ms（不计入 6000ms 预算）。`;
+      dom.winbar.hidden = true;
+      dom.meta.textContent = `精确官子 · ${data.exactMs}ms · ${source.size} 路`;
+      return;
+    }
+    const n = data.blackWins + data.whiteWins + data.draws;
+    dom.verdict.replaceChildren(makeElement('p', '', ''),
+      makeElement('p', '', ''));
+    const bp = n ? Math.round(data.blackWins / n * 100) : 0;
+    const dp = n ? Math.round(data.draws / n * 100) : 0;
+    const wp = Math.max(0, 100 - bp - dp);
+    dom.verdict.children[0].innerHTML = `<strong class="is-estimate">T8 自对弈估计</strong> · 黑 ${bp}% / 白 ${wp}% / 平 ${dp}%`;
+    const prev = lastT8Win;
+    const deltaText = prev ? `；较上次黑胜率 ${prev.blackPct}% → ${bp}%` : '';
+    dom.verdict.children[1].textContent = `当前局面，T8 双方各 ${data.ms}ms 自对弈；6000ms 预算（精确求解不计），实际完成 ${n} 局（黑 ${data.blackWins} / 白 ${data.whiteWins} / 平 ${data.draws}）${deltaText}。只代表 T8 自己下的经验胜率，不是真值。`;
+    lastT8Win = { blackPct: bp };
+    dom.winbar.hidden = false;
+    dom.winBlack.style.width = `${bp}%`;
+    dom.winDraw.style.width = `${dp}%`;
+    dom.winWhite.style.width = `${wp}%`;
+    dom.meta.textContent = `T8 自对弈 ${n} 局 · ${data.ms}ms/手 · ${data.spentMs}ms / 6000ms（精确另计 ${data.exactMs}ms） · ${source.size} 路`;
+  } catch (e) {
+    if (epoch === winrateEpoch && e.name !== 'AbortError') dom.verdict.replaceChildren(makeElement('p', '', `T8 胜率失败：${e.message}`));
+  } finally {
+    if (epoch === winrateEpoch) {
+      if (!auto) busy = false;
+      dom.t8win.disabled = false;
+    }
+  }
+}
+
+function updateTrialButtons() {
+  if (dom.trialUndo) dom.trialUndo.hidden = trialMoves.length === 0;
+  if (dom.trialClear) dom.trialClear.hidden = trialMoves.length === 0;
+}
+
+async function handleTrialBoard(event) {
+  if (aiMode || !source || ended || busy) return;
+  const cell = event.target.closest('.cell');
+  if (!cell) return;
+  const index = Number(cell.dataset.index);
+  if (!Number.isInteger(index) || position[index] !== EMPTY) return;
+  // 点击棋谱真实下一手：直接播放到该手，不走试摆
+  if (t8Best && t8Best.move === index && trialMoves.length === 0 && step < source.history.length) {
+    setStep(step + 1);
+    return;
+  }
+  const color = turn;
+  position[index] = color;
+  trialMoves.push({ index, color });
+  turn = otherColor(turn);
+  t8Marks = new Map();
+  t8Best = null;
+  updateTrialButtons();
+  renderBoard();
+  renderStats();
+  clearOutput();
+  // 先落子并重绘，再开始渐进选点 + 自动胜率；再落子会 abort 旧请求重算
+  startBoardAnalysis();
+}
+
+function undoTrial() {
+  if (!trialMoves.length) return;
+  const last = trialMoves.pop();
+  position[last.index] = EMPTY;
+  turn = last.color;
+  t8Marks = new Map();
+  t8Best = null;
+  lastT8Win = null;
+  updateTrialButtons();
+  renderBoard();
+  renderStats();
+  clearOutput();
+  t8Best = recordNextMark();
+  if (t8Best) renderBoard();
+  if (!ended && t8Available) startBoardAnalysis();
+}
+
+function clearTrial() {
+  if (!trialMoves.length) return;
+  setStep(step);
+}
+
+function abortT8() {
+  t8Epoch += 1;
+  for (const c of t8Controllers) c.abort();
+  t8Controllers = [];
+}
+
+function abortWinrate() {
+  winrateEpoch += 1;
+  if (winrateController) winrateController.abort();
+  winrateController = null;
+}
+
+function startBoardAnalysis() {
+  if (!t8Available || aiMode || !source || ended || busy) return;
+  abortT8();
+  abortWinrate();
+  startT8Candidates();
+  runT8Winrate({ auto: true });
+}
+
+function applyT8Top(data, ms) {
+  if (!data || !Array.isArray(data.top)) return;
+  const topVisits = data.top.slice(0, 5).map((c) => ({ ...c }));
+  const actualMove = t8Best ? t8Best.move : null;
+  const top5 = topVisits.map((c) => ({ ...c }));
+  t8Marks = new Map(topVisits.slice(0, 3).map((c, i) => [c.move, i + 1]));
+  dom.verdict.replaceChildren(makeElement('p', '', ''),
+    makeElement('p', '', ''));
+  dom.verdict.children[0].innerHTML = `<strong class="is-estimate">T8 选点</strong> · 访问数排序`;
+  const actualNote = actualMove !== null ? `；黑/白扁棋 = 棋谱实际下一手 ${coordinateLabel(actualMove, source.size)}` : '';
+  dom.verdict.children[1].textContent = `右侧前 5，棋盘标前三${actualNote}；当前计算 ${ms}ms。访问数只代表搜索关注度，不是胜率。`;
+  dom.candidates.replaceChildren();
+  for (const [i, c] of top5.entries()) {
+    const item = makeElement('div', 'lab-candidate');
+    item.append(makeElement('b', '', coordinateLabel(c.move, source.size)));
+    item.append(makeElement('span', '', `访问 ${c.visits}${c.move === actualMove ? ' · 棋谱下一手' : ''}`));
+    item.append(makeElement('strong', '', `#${i + 1}`));
+    dom.candidates.append(item);
+  }
+  dom.meta.textContent = `T8 · ${data.work.toLocaleString()} 节点 · ${data.us} µs · ${source.size} 路 · ${ms}ms${data.exact ? ' · 精确' : ''}`;
+  renderBoard();
+}
+
+function startT8Candidates() {
+  if (!source || ended || busy) return;
+  abortT8();
+  const epoch = t8Epoch;
+  t8Marks = new Map();
+  renderBoard();
+  dom.candidates.replaceChildren();
+  dom.verdict.replaceChildren(makeElement('p', '', 'T8 选点计算中…'));
+  dom.meta.textContent = '600ms 初版，随后 2s / 4s / 6s 持续更新选点';
+  const stages = [600, 2000, 4000, 6000];
+  for (const ms of stages) {
+    const ctrl = new AbortController();
+    t8Controllers.push(ctrl);
+    fetch('/api/t8/analyze', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      signal: ctrl.signal,
+      body: JSON.stringify({ size: source.size, board: position.slice(), turn, ms }),
+    }).then((r) => r.json()).then((data) => {
+      if (epoch !== t8Epoch || !data || data.error) return;
+      applyT8Top(data, ms);
+    }).catch(() => {});
+  }
 }
 
 async function runAnalysis({ judgeOnly = false } = {}) {
@@ -1158,6 +1405,13 @@ function chooseEndgameMove(board, starter, size, komi) {
   return -1;
 }
 
+function finishAiTurn(index) {
+  if (index >= 0) placeAiMove(index, turn);
+  aiThinking = false;
+  if (!ended) updateAiStatus(turn === aiHumanColor ? '轮到你' : 'AI 思考中…');
+  if (!ended && turn !== aiHumanColor) scheduleAiMove();
+}
+
 function scheduleAiMove() {
   if (!aiMode || ended || aiThinking || turn === aiHumanColor) return;
   aiThinking = true;
@@ -1165,6 +1419,24 @@ function scheduleAiMove() {
   aiTimer = window.setTimeout(() => {
     aiTimer = null;
     if (!aiMode || ended || turn === aiHumanColor) { aiThinking = false; return; }
+    if (aiLevel === 't8') {
+      const aiTurn = turn;
+      const board = position.slice();
+      const size = source.size;
+      updateAiStatus('T8 思考中…');
+      fetch('/api/t8/move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ size, board, turn: aiTurn, ms: 60 }),
+      }).then((r) => r.json()).then((res) => {
+        if (res && Number.isInteger(res.move)) {
+          finishAiTurn(res.move);
+        } else {
+          finishAiTurn(chooseDeepAbMove(board, size, aiTurn, source.komi, 400));
+        }
+      }).catch(() => finishAiTurn(chooseDeepAbMove(board, size, aiTurn, source.komi, 400)));
+      return;
+    }
     let index = -1;
     const empty = position.filter((value) => value === EMPTY).length;
     index = chooseEndgameMove(position, turn, source.size, source.komi);
@@ -1173,10 +1445,7 @@ function scheduleAiMove() {
       else if (aiLevel === 'mcts' && empty <= 70) index = chooseMctsMove(position, source.size, turn);
       else index = chooseAiMove(position, source.size, turn);
     }
-    if (index >= 0) placeAiMove(index, turn);
-    aiThinking = false;
-    if (!ended) updateAiStatus(turn === aiHumanColor ? '轮到你' : 'AI 思考中…');
-    if (!ended && turn !== aiHumanColor) scheduleAiMove();
+    finishAiTurn(index);
   }, 320);
 }
 
@@ -1197,6 +1466,12 @@ function startAiGame() {
   });
   aiMode = true;
   aiThinking = false;
+  abortT8();
+  abortWinrate();
+  t8Marks = new Map();
+  t8Best = null;
+  renderBoard();
+  dom.candidates.replaceChildren();
   dom.aiStart.hidden = true;
   dom.aiExit.hidden = false;
   dom.stepBar.style.display = 'none';
@@ -1283,6 +1558,9 @@ dom.file.addEventListener('change', async () => {
 dom.policy.addEventListener('change', () => {
   policy = dom.policy.value;
   clearOutput();
+  t8Best = recordNextMark();
+  if (t8Best) renderBoard();
+  if (!aiMode && t8Available && source && !ended) startBoardAnalysis();
 });
 
 dom.select.addEventListener('change', () => {
@@ -1295,12 +1573,17 @@ dom.next.addEventListener('click', () => setStep(step + 1));
 dom.slider.addEventListener('input', () => setStep(Number(dom.slider.value)));
 dom.judge.addEventListener('click', () => runAnalysis({ judgeOnly: true }));
 dom.analyze.addEventListener('click', () => runAnalysis({ judgeOnly: false }));
+dom.t8.addEventListener('click', startBoardAnalysis);
+dom.t8win.addEventListener('click', () => runT8Winrate());
+dom.trialUndo.addEventListener('click', undoTrial);
+dom.trialClear.addEventListener('click', clearTrial);
 
 dom.demoSize.addEventListener('change', () => { if (!aiMode) startDemo(Number(dom.demoSize.value)); });
 dom.aiLevel.addEventListener('change', () => { aiLevel = dom.aiLevel.value; });
   dom.aiStart.addEventListener('click', startAiGame);
 dom.aiExit.addEventListener('click', () => { stopAiMode(); startDemo(Number(dom.demoSize.value) || 13); });
 dom.board.addEventListener('click', handleAiBoard);
+dom.board.addEventListener('click', handleTrialBoard);
 startDemo(Number(dom.demoSize.value) || 13);
 
 

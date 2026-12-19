@@ -70,6 +70,29 @@
 
 .lab-board {
   width: 100%;
+  --board: #bf9460;
+  --grid: rgba(72, 45, 18, .36);
+  background-color: #bf9460;
+  background-image:
+    linear-gradient(to right, rgba(72, 45, 18, .36) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(72, 45, 18, .36) 1px, transparent 1px),
+    repeating-linear-gradient(92deg, rgba(255, 244, 216, .055) 0 2px, transparent 2px 11px),
+    repeating-linear-gradient(88deg, rgba(76, 44, 14, .035) 0 3px, transparent 3px 19px),
+    radial-gradient(ellipse at 28% 6%, rgba(255, 246, 223, .30), transparent 52%),
+    linear-gradient(135deg, #cfa571 0%, #b58853 100%);
+  background-size:
+    calc(100% / var(--n)) calc(100% / var(--n)),
+    calc(100% / var(--n)) calc(100% / var(--n)),
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    100% 100%;
+  border-color: rgba(88, 56, 24, .6);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 230, .28),
+    inset 0 0 0 1px rgba(255, 244, 220, .10),
+    inset 0 0 60px rgba(64, 37, 10, .18),
+    0 2px 6px rgba(54, 35, 16, .14);
 }
 
 .lab-step {
@@ -340,4 +363,79 @@
 
 .lab-board.ai-mode {
   cursor: pointer;
+}
+
+.lab-board .cell .t8-mark {
+  position: absolute;
+  width: 70%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  z-index: 12;
+  pointer-events: none;
+  border: 2px solid rgba(255,255,255,.78);
+  box-shadow: 0 1px 3px rgba(8, 82, 45, .16);
+}
+.lab-board .cell .t8-mark.t8-side-white {
+  border-color: rgba(255,255,255,.88);
+  box-shadow: 0 1px 3px rgba(8, 82, 45, .16);
+}
+.lab-board .cell .t8-rank-1 { background: #2f9e62; opacity: .96; }
+.lab-board .cell .t8-rank-2 { background: #69c88c; opacity: .86; }
+.lab-board .cell .t8-rank-3 { background: #b5e7c7; opacity: .78; }
+
+.lab-winbar-draw { background: #c9a227; transition: width .2s ease; }
+
+/* T8 actual next move: flat black/white stone with green candidate halo */
+.lab-board .cell .t8-actual {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 30%;
+  height: 30%;
+  z-index: 15;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.lab-board .cell .t8-actual::after {
+  content: "";
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 7px solid #1b1a17;
+}
+.lab-board .cell .t8-actual-black::after {
+  border-bottom-color: #1b1a17;
+  filter: drop-shadow(0 0 1px rgba(255,255,255,.95));
+}
+.lab-board .cell .t8-actual-white::after {
+  border-bottom-color: #ffffff;
+  filter: drop-shadow(0 0 1px rgba(23,22,20,.95));
+}
+.lab-board .cell .t8-actual-frame {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 70%;
+  height: 70%;
+  border-radius: 50%;
+  z-index: 15;
+  pointer-events: none;
+  box-sizing: border-box;
+  background: transparent;
+}
+.lab-board .cell .t8-actual-frame-black {
+  border: 2.5px solid #1b1a17;
+  box-shadow: none;
+}
+.lab-board .cell .t8-actual-frame-white {
+  border: 3px solid #ffffff;
+  box-shadow: none;
 }

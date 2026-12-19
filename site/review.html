@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#efede6">
-  <meta name="description" content="孤棋实验室：导入棋谱，估算胜率与候选落点。">
-  <title>实验室 · 孤棋</title>
+  <meta name="description" content="孤棋 AI 复盘：导入棋谱，回看候选选点、实际下一手与 T8 胜率。">
+  <title>AI 复盘 · 孤棋</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=lab33">
-  <link rel="stylesheet" href="./lab.css?v=lab33">
+  <link rel="stylesheet" href="./styles.css?v=1.9.25">
+  <link rel="stylesheet" href="./review.css?v=review3">
 </head>
 <body class="lab-body">
-  <a class="skip-link" href="#labMain">跳到实验内容</a>
+  <a class="skip-link" href="#labMain">跳到复盘内容</a>
   <header class="topbar">
     <a class="brand" href="./index.html" aria-label="回到孤棋首页">
       <svg class="brand-mark" viewBox="0 0 44 44" aria-hidden="true">
@@ -24,11 +24,15 @@
       </svg>
       <div class="brand-copy">
         <span class="brand-cn">孤棋</span>
-        <span class="brand-en">GU QI · LAB</span>
+        <span class="brand-en">GU QI · AI REVIEW</span>
       </div>
     </a>
     <div class="topbar-right">
-      <span class="topbar-chip"><span class="chip-dot" aria-hidden="true"></span>实验版</span>
+      <span class="topbar-chip"><span class="chip-dot" aria-hidden="true"></span>AI 复盘</span>
+      <span class="topbar-divider" aria-hidden="true"></span>
+      <a class="topbar-link" href="./ai.html">AI 对弈 <span aria-hidden="true">↗</span></a>
+      <span class="topbar-divider" aria-hidden="true"></span>
+      <a class="topbar-link" href="./online.html">联机对战 <span aria-hidden="true">↗</span></a>
       <span class="topbar-divider" aria-hidden="true"></span>
       <a class="topbar-link" href="./index.html">同屏对战 <span aria-hidden="true">↗</span></a>
       <span class="topbar-divider" aria-hidden="true"></span>
@@ -41,8 +45,8 @@
       <div class="lab-head">
         <div>
           <p class="eyebrow"><span>LABORATORY</span><span class="eyebrow-rule" aria-hidden="true"></span><span id="labSource">体验局面</span></p>
-          <h1>局面实验室</h1>
-          <p class="lab-lead">导入导出的棋谱，逐手回看，估算胜负和候选落点。</p>
+          <h1>AI 复盘</h1>
+          <p class="lab-lead">导入棋谱，逐手回看候选选点、实际下一手与胜率。</p>
         </div>
         <div class="lab-import">
           <label class="lab-policy">体验局面
@@ -54,7 +58,7 @@
           <label class="btn btn-soft lab-file" for="recordFile">导入棋谱 JSON</label>
           <input id="recordFile" type="file" accept=".json,application/json" hidden>
           <select id="gameSelect" class="lab-select" hidden aria-label="选择棋谱"></select>
-          <label class="lab-policy">计算策略
+          <label class="lab-policy" hidden>计算策略
             <select id="policySelect" class="lab-select">
               <option value="baseline">基线：全候选</option>
               <option value="conservative">规避孤立新块</option>
@@ -64,7 +68,7 @@
         </div>
       </div>
 
-      <div class="lab-ai-bar">
+      <div class="lab-ai-bar" hidden>
         <button type="button" class="btn btn-primary" id="aiStart">与 AI 对弈</button>
         <label class="lab-policy">我执
           <select id="aiSide" class="lab-select">
@@ -77,6 +81,7 @@
             <option value="fast">快速启发式</option>
             <option value="mcts">MCTS 浅尝</option>
             <option value="ab" selected>Alpha-Beta</option>
+            <option value="t8">T8-trust (本地)</option>
           </select>
         </label>
         <button type="button" class="text-button" id="aiExit" hidden>退出 AI</button>
@@ -116,31 +121,36 @@
       <section class="panel">
         <div class="panel-head">
           <h2>AI 判断</h2>
-          <span class="panel-kicker">ESTIMATE</span>
+          <span class="panel-kicker">T8</span>
         </div>
         <div class="lab-actions">
-          <button type="button" class="btn btn-primary" id="labJudge">自动判定</button>
-          <button type="button" class="btn btn-soft" id="labAnalyze">胜率 + 候选点</button>
+          <button type="button" class="btn btn-primary" id="labJudge" hidden>自动判定</button>
+          <button type="button" class="btn btn-soft" id="labAnalyze" hidden>胜率 + 候选点</button>
+          <button type="button" class="btn btn-soft" id="labT8" hidden>T8 选点</button>
+          <button type="button" class="btn btn-soft" id="labT8Win" hidden>T8 胜率</button>
+          <button type="button" class="btn btn-soft" id="labTrialUndo" hidden>悔试摆</button>
+          <button type="button" class="btn btn-soft" id="labTrialClear" hidden>清空试摆</button>
         </div>
         <div class="lab-verdict" id="labVerdict">
-          <p>导入棋谱后，先点「自动判定」。</p>
+          <p>T8 选点与胜率会自动计算；也可以点下方按钮手动重算。</p>
         </div>
         <div class="lab-winbar" id="labWinbar" hidden>
           <span class="lab-winbar-black" id="labWinBlack"></span>
+          <span class="lab-winbar-draw" id="labWinDraw"></span>
           <span class="lab-winbar-white" id="labWinWhite"></span>
         </div>
         <div class="lab-candidates" id="labCandidates"></div>
         <p class="lab-meta" id="labMeta"></p>
-        <p class="lab-caveat">空点不超过 18 个时精确求解；超过 18 个用约 2.6 秒预算跑启发式模拟，未算清会明确标注。联机结算仍由双方确认。</p>
+        <p class="lab-caveat">本地 T8 可用时自动显示前三选和 6000ms 胜率；未连接时可用离线评估。胜率不是真值。</p>
       </section>
     </aside>
   </main>
 
   <footer class="footer">
-    <span>孤棋 · 实验室</span>
-    <span>导入单盘 JSON 即可分析</span>
+    <span>孤棋 · AI 复盘</span>
+    <span>导入棋谱 · 逐手回看 · 试摆</span>
   </footer>
 
-  <script type="module" src="./lab.js?v=lab33"></script>
+  <script type="module" src="./review.js?v=review3"></script>
 </body>
 </html>

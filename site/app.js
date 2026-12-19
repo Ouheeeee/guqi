@@ -1185,6 +1185,66 @@ async function handleAnalyze() {
   try {
     const board = tryMode ? tryBoard() : game.board;
     const turn = tryMode ? nextTryColor() : game.turn;
+    // 本地 T8 桥接可用时，优先使用 T8 胜率 + 前三选；线上无桥接时回退到原评估。
+    const t8Available = await fetch('/api/t8/health', { cache: 'no-store' }).then((r) => r.ok).catch(() => false);
+    if (t8Available) {
+      const [winRes, anaRes] = await Promise.all([
+        fetch('/api/t8/winrate', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ size: game.size, board, turn, games: 500, ms: 2, timeLimitMs: 6000 }),
+        }).catch(() => null),
+        fetch('/api/t8/analyze', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ size: game.size, board, turn, ms: 600 }),
+        }).catch(() => null),
+      ]);
+      const win = winRes && winRes.ok ? await winRes.json() : null;
+      const ana = anaRes && anaRes.ok ? await anaRes.json() : null;
+      if (win && !win.error) {
+        dom.analysisBody.hidden = false;
+        dom.analysisWinbar.hidden = true;
+        dom.analysisCandidates.replaceChildren();
+        if (win.exact) {
+          const label = win.isDraw ? '平局' : win.winner === 1 ? '黑胜' : '白胜';
+          dom.analysisVerdict.innerHTML = `<strong>${label}</strong> · 精确官子`;
+          dom.analysisMeta.textContent = `T8 · 精确求解 ${Math.round(win.exactMs || 0)}ms（不计入 6000ms）· ${game.size} 路`;
+          dom.analysisCandidates.hidden = true;
+        } else {
+          const n = win.blackWins + win.whiteWins + win.draws;
+          const bp = n ? Math.round(win.blackWins / n * 100) : 0;
+          const dp = n ? Math.round(win.draws / n * 100) : 0;
+          const wp = Math.max(0, 100 - bp - dp);
+          dom.analysisVerdict.innerHTML = `<strong>T8 自对弈估计</strong> · 黑 ${bp}% / 白 ${wp}% / 平 ${dp}%`;
+          dom.analysisWinbar.hidden = false;
+          dom.analysisBarBlack.style.width = `${bp}%`;
+          dom.analysisBarDraw.style.width = `${dp}%`;
+          dom.analysisBarWhite.style.width = `${wp}%`;
+          dom.analysisMeta.textContent = `T8 自对弈 ${n} 局 · 2ms/手 · ${Math.round(win.spentMs || 0)}ms / 6000ms · ${game.size} 路 · 胜率不是真值`;
+          if (ana && !ana.error && Array.isArray(ana.top)) {
+            dom.analysisCandidates.hidden = false;
+            const title = document.createElement('p');
+            title.className = 'analysis-candidates-title';
+            title.textContent = 'T8 选点 · 前 3';
+            dom.analysisCandidates.append(title);
+            for (const [index, candidate] of ana.top.slice(0, 3).entries()) {
+              const row = document.createElement('div');
+              row.className = 'analysis-candidate';
+              const move = document.createElement('b');
+              move.textContent = coordinateLabel(candidate.move, game.size);
+              const visits = document.createElement('span');
+              visits.textContent = `访问 ${candidate.visits}`;
+              const rank = document.createElement('em');
+              rank.textContent = `#${index + 1}`;
+              row.append(move, visits, rank);
+              dom.analysisCandidates.append(row);
+            }
+          } else {
+            dom.analysisCandidates.hidden = true;
+          }
+        }
+        return;
+      }
+    }
     const result = analyzePosition(board, turn, game.size, game.komi, { exactLimit: 2500, estimateLimit: 1200 });
     dom.analysisBody.hidden = false;
     if (result.kind === 'hybrid') {
