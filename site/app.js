@@ -26,7 +26,6 @@ import {
   undoMove,
   colorName,
 } from './game.js?v=1.9.20';
-import { analyzePosition } from './analysis.js?v=1.9.4';
 import {
   accountUrl,
   getSavedGame,
@@ -1185,7 +1184,7 @@ async function handleAnalyze() {
   try {
     const board = tryMode ? tryBoard() : game.board;
     const turn = tryMode ? nextTryColor() : game.turn;
-    // 本地 T8 桥接可用时，优先使用 T8 胜率 + 前三选；线上无桥接时回退到原评估。
+    // 全部评估走 T8；无本地桥接时给出明确提示，不回退 AB。
     const t8Available = await fetch('/api/t8/health', { cache: 'no-store' }).then((r) => r.ok).catch(() => false);
     if (t8Available) {
       const [winRes, anaRes] = await Promise.all([
@@ -1245,77 +1244,13 @@ async function handleAnalyze() {
         return;
       }
     }
-    const result = analyzePosition(board, turn, game.size, game.komi, { exactLimit: 2500, estimateLimit: 1200 });
     dom.analysisBody.hidden = false;
-    if (result.kind === 'hybrid') {
-      const blackPct = Math.round(result.blackRate * 100);
-      const drawPct = Math.round(result.drawRate * 100);
-      const whitePct = Math.max(0, 100 - blackPct - drawPct);
-      dom.analysisVerdict.innerHTML = `<strong>黑 ${blackPct}% · 平 ${drawPct}% · 白 ${whitePct}%</strong>`;
-      dom.analysisWinbar.hidden = false;
-      dom.analysisBarBlack.style.width = `${blackPct}%`;
-      dom.analysisBarDraw.style.width = `${drawPct}%`;
-      dom.analysisBarWhite.style.width = `${whitePct}%`;
-      dom.analysisCandidates.replaceChildren();
-      for (const [index, candidate] of result.abCandidates.entries()) {
-        const row = document.createElement('div');
-        row.className = 'analysis-candidate';
-        const move = document.createElement('b');
-        move.textContent = coordinateLabel(candidate.index, game.size);
-        const score = document.createElement('span');
-        score.textContent = `内部 ${candidate.score > 0 ? '+' : ''}${formatNumber(candidate.score)}`;
-        const depth = document.createElement('em');
-        depth.textContent = `#${index + 1} · ${candidate.kind || ''} · 深 ${candidate.depth}`;
-        row.append(move, score, depth);
-        dom.analysisCandidates.append(row);
-      }
-      dom.analysisCandidates.hidden = false;
-      dom.analysisMeta.textContent = `${(result.abMs / 1000).toFixed(1)}s · ${Number(result.abNodes || 0).toLocaleString()} 节点 · 前 ${result.abCandidates.length}/${result.abRootCount}`;
-    } else if (result.kind === 'ab') {
-      const move = result.move >= 0 ? coordinateLabel(result.move, game.size) : '无';
-      const score = Number(result.score || 0);
-      const scoreText = `${score > 0 ? '+' : ''}${formatNumber(score)}`;
-      dom.analysisVerdict.innerHTML = `<strong>AB 选点参考</strong> · ${move}`;
-      dom.analysisWinbar.hidden = true;
-      dom.analysisCandidates.hidden = true;
-      dom.analysisMeta.textContent = `5 秒 Alpha-Beta · 深度 ${result.depth} · ${Number(result.nodes || 0).toLocaleString()} 节点 · 当前方内部评分 ${scoreText}`;
-    } else if (result.kind === 'exact') {
-      const draw = result.isDraw || result.winner === null;
-      const label = draw ? '平局' : result.winner === BLACK ? '黑胜' : '白胜';
-      const margin = typeof result.margin === 'number' ? formatNumber(result.margin) : '0';
-      dom.analysisVerdict.innerHTML = `<strong>${label}${draw ? '' : ` +${margin} 间`}</strong>`;
-      dom.analysisWinbar.hidden = true;
-      dom.analysisCandidates.hidden = true;
-      dom.analysisMeta.textContent = `精确 · ${result.empty} 空 · ${Math.round(result.ms)}ms`;
-    } else {
-      const blackPct = Math.round(result.blackRate * 100);
-      const drawPct = Math.round(result.drawRate * 100);
-      const whitePct = Math.max(0, 100 - blackPct - drawPct);
-      dom.analysisVerdict.innerHTML = `<strong>模拟胜率</strong> · 黑 ${blackPct}% / 平 ${drawPct}% / 白 ${whitePct}%`;
-      dom.analysisWinbar.hidden = false;
-      dom.analysisBarBlack.style.width = `${blackPct}%`;
-      dom.analysisBarDraw.style.width = `${drawPct}%`;
-      dom.analysisBarWhite.style.width = `${whitePct}%`;
-      dom.analysisMeta.textContent = `${result.empty} 空点 · ${result.samples} 局弱策略模拟 · 弱策略：双方按启发式落子；非精确，仅供方向参考`;
-      dom.analysisCandidates.replaceChildren();
-      const title = document.createElement('p');
-      title.className = 'analysis-candidates-title';
-      title.textContent = '选点参考 · 前 3';
-      dom.analysisCandidates.append(title);
-      for (const candidate of result.candidates || []) {
-        const row = document.createElement('div');
-        row.className = 'analysis-candidate';
-        const move = document.createElement('b');
-        move.textContent = coordinateLabel(candidate.index, game.size);
-        const rates = document.createElement('span');
-        rates.textContent = `黑 ${Math.round(candidate.blackRate * 100)}% · 平 ${Math.round(candidate.drawRate * 100)}% · 白 ${Math.round(candidate.whiteRate * 100)}%`;
-        const samples = document.createElement('em');
-        samples.textContent = `${candidate.samples} 局`;
-        row.append(move, rates, samples);
-        dom.analysisCandidates.append(row);
-      }
-      dom.analysisCandidates.hidden = false;
-    }
+    dom.analysisVerdict.innerHTML = '<strong>T8 本地桥接未连接</strong>';
+    dom.analysisWinbar.hidden = true;
+    dom.analysisCandidates.hidden = true;
+    dom.analysisCandidates.replaceChildren();
+    dom.analysisMeta.textContent = '请先启动 scripts/t8-server.py --port 4194，再刷新页面。';
+    return;
   } catch (error) {
     dom.analysisBody.hidden = false;
     dom.analysisVerdict.textContent = '评估失败';

@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#efede6">
-  <meta name="description" content="孤棋 AI 对弈：与本地 T8-trust 或 Alpha-Beta 下一盘。">
+  <meta name="description" content="孤棋 AI 对弈：与本地 T8-trust 下一盘。">
   <title>AI 对弈 · 孤棋</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css?v=lab81">
   <link rel="stylesheet" href="./ai.css?v=lab81">
+  <link rel="stylesheet" href="./theme.css?v=theme1">
 </head>
 <body class="lab-body ai-body">
   <a class="skip-link" href="#aiMain">跳到 AI 对弈</a>
@@ -44,7 +45,7 @@
         <div>
           <p class="eyebrow"><span>AI MATCH</span><span class="eyebrow-rule" aria-hidden="true"></span><span id="aiGameLabel">13 路</span></p>
           <h1>AI 对弈</h1>
-          <p class="lab-lead">和本地 T8-trust 或 Alpha-Beta 下一盘。默认黑贴 0.5 间。</p>
+          <p class="lab-lead">和本地 T8-trust 下一盘。默认黑贴 0.5 间。</p>
         </div>
       </div>
 
@@ -82,13 +83,10 @@
           </select>
         </div>
         <div class="ai-control">
-          <span>AI</span>
-          <select id="aiLevel" class="lab-select">
-            <option value="t8">T8-trust（本地）</option>
-            <option value="ab">Alpha-Beta</option>
-          </select>
+          <span>AI 引擎</span>
+          <strong class="ai-engine">T8-trust</strong>
         </div>
-        <p class="ai-hint" id="aiLevelHint">T8-trust 需要本地桥接；不可用时自动回退 Alpha-Beta。</p>
+        <p class="ai-hint" id="aiLevelHint">正在检查本地 T8 桥接…</p>
         <div class="ai-actions">
           <button type="button" class="btn btn-primary" id="aiNew">重新开局</button>
           <button type="button" class="btn btn-soft" id="aiUndo">悔棋</button>
@@ -114,7 +112,7 @@
 
   <footer class="footer">
     <span>孤棋 · AI 对弈</span>
-    <span>本地 T8-trust / Alpha-Beta</span>
+    <span>本地 T8-trust · 每手 60ms</span>
   </footer>
 
   <script type="module" src="./ai.js?v=lab81"></script>

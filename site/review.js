@@ -91,16 +91,17 @@ if (t8Option) {
     if (dom.t8) dom.t8.hidden = false;
     if (dom.t8win) dom.t8win.hidden = false;
     if (!aiMode && source && !ended) startBoardAnalysis();
-  }).catch(() => { t8Option.remove(); enableOfflineReview(); });
+  }).catch(() => { t8Option.remove(); showT8Unavailable(); });
 }
 
-function enableOfflineReview() {
-  if (dom.judge) { dom.judge.hidden = false; dom.judge.textContent = '离线判定'; }
-  if (dom.analyze) { dom.analyze.hidden = false; dom.analyze.textContent = '离线评估'; }
+function showT8Unavailable() {
   if (dom.t8) dom.t8.hidden = true;
   if (dom.t8win) dom.t8win.hidden = true;
-  if (dom.verdict) dom.verdict.replaceChildren(makeElement('p', '', '本地 T8 未连接；可点「离线判定」或「离线评估」。'));
+  if (dom.judge) dom.judge.hidden = true;
+  if (dom.analyze) dom.analyze.hidden = true;
+  if (dom.verdict) dom.verdict.replaceChildren(makeElement('p', '', 'T8 本地桥接未连接；请先启动 scripts/t8-server.py --port 4194，再刷新页面。'));
 }
+
 
 function otherColor(color) {
   return color === BLACK ? WHITE : BLACK;
@@ -970,7 +971,8 @@ function abortWinrate() {
 }
 
 function startBoardAnalysis() {
-  if (!t8Available || aiMode || !source || ended || busy) return;
+  if (!t8Available) { if (!aiMode && source && !ended) showT8Unavailable(); return; }
+  if (aiMode || !source || ended || busy) return;
   abortT8();
   abortWinrate();
   startT8Candidates();

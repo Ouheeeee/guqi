@@ -8,8 +8,7 @@ import {
   createGame,
   formatNumber,
   judgeScores,
-} from './game.js?v=1.9.20';
-import { chooseCanonicalMove } from './ai-common.js?v=lab81';
+} from './game.js?v=1.9.22';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -18,7 +17,6 @@ const dom = {
   coordLeft: $('#aiCoordLeft'),
   size: $('#aiSize'),
   side: $('#aiSide'),
-  level: $('#aiLevel'),
   levelHint: $('#aiLevelHint'),
   newGame: $('#aiNew'),
   undo: $('#aiUndo'),
@@ -46,11 +44,11 @@ const state = {
   board: [],
   turn: BLACK,
   human: BLACK,
-  level: 't8',
   history: [],
   last: -1,
   ended: false,
   thinking: false,
+  failed: false,
   token: 0,
 };
 
@@ -126,40 +124,37 @@ function renderInfo() {
   let phase = '';
   let cls = '';
   let resultText = '';
-  if (state.ended) {
+  if (!t8Available) {
+    phase = 'T8 未连接';
+    text = 'T8 本地桥接未连接，AI 无法落子';
+    cls = 'is-ended';
+  } else if (state.failed) {
+    phase = 'T8 请求失败';
+    text = 'T8 没有返回落点，请重新开局';
+    cls = 'is-ended';
+  } else if (state.ended) {
     phase = '终局 · 精确计分';
     text = `${result.winner === BLACK ? '黑胜' : '白胜'} · 黑 ${analysis.black} + 贴 0.5 = ${formatNumber(result.adjustedScores.black)}，白 ${analysis.white}`;
     resultText = `${result.winner === BLACK ? '黑胜' : '白胜'}`;
     cls = 'is-ended';
   } else if (state.thinking) {
-    phase = 'AI 思考中…';
-    text = state.level === 't8' ? 'T8-trust 思考中…' : 'Alpha-Beta 思考中…';
+    phase = 'T8 思考中…';
+    text = 'T8-trust 思考中…';
     cls = 'is-thinking';
   } else if (state.turn === state.human) {
     phase = '轮到你落子';
     text = '轮到你落子';
     cls = 'is-human';
   } else {
-    phase = 'AI 行棋';
-    text = 'AI 准备落子…';
+    phase = 'T8 行棋';
+    text = 'T8 准备落子…';
   }
   dom.status.textContent = text;
   dom.statusBox.className = `ai-status-box ${cls}`;
   dom.result.textContent = resultText;
   dom.phase.textContent = phase;
   dom.board.classList.toggle('is-thinking', state.thinking);
-  dom.undo.disabled = state.thinking || !state.history.length;
-}
-
-function setThinking(flag) {
-  state.thinking = flag;
-  renderInfo();
-}
-
-function finish() {
-  state.ended = true;
-  state.thinking = false;
-  render();
+  dom.undo.disabled = state.thinking || !state.history.length || !t8Available;
 }
 
 function place(index, color) {
@@ -168,53 +163,49 @@ function place(index, color) {
   state.history.push({ index, color });
   state.last = index;
   state.turn = color === BLACK ? WHITE : BLACK;
+  state.failed = false;
   render();
-  if (state.board.every((v) => v !== EMPTY)) finish();
+  if (state.board.every((v) => v !== EMPTY)) {
+    state.ended = true;
+    state.thinking = false;
+    render();
+  }
   return true;
 }
 
 async function aiTurn() {
-  if (state.ended || state.turn === state.human || state.thinking) return;
+  if (!t8Available || state.ended || state.turn === state.human || state.thinking) return;
   const token = state.token;
   const board = state.board.slice();
   const turn = state.turn;
-  const level = state.level;
-  setThinking(true);
+  state.thinking = true;
+  renderInfo();
   let move = -1;
-
-  if (level === 't8') {
-    try {
-      const res = await fetch('/api/t8/move', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ size: state.size, board, turn, ms: 60 }),
-      });
-      const data = await res.json();
-      if (token === state.token && data && Number.isInteger(data.move) && board[data.move] === EMPTY) move = data.move;
-    } catch (error) {
-      // fall through to Alpha-Beta
-    }
+  try {
+    const res = await fetch('/api/t8/move', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ size: state.size, board, turn, ms: 60 }),
+    });
+    const data = await res.json();
+    if (token === state.token && data && Number.isInteger(data.move) && board[data.move] === EMPTY) move = data.move;
+  } catch (error) {
+    // T8 only: no Alpha-Beta fallback
   }
   if (token !== state.token) return;
-  if (move < 0) {
-    try {
-      const result = chooseCanonicalMove(board, turn, { size: state.size, komi: KOMMI, timeMs: 400, maxDepth: 12, ttBits: 12 });
-      if (result && Number.isInteger(result.move) && board[result.move] === EMPTY) move = result.move;
-    } catch (error) {
-      // fall through
-    }
-  }
-  if (token !== state.token) return;
-  if (move < 0) move = board.findIndex((v) => v === EMPTY);
   state.thinking = false;
-  if (move >= 0) place(move, turn);
+  if (move < 0) {
+    state.failed = true;
+    renderInfo();
+    return;
+  }
+  place(move, turn);
 }
 
 function scheduleAi(delay = 260) {
-  if (state.ended || state.thinking || state.turn === state.human) return;
+  if (!t8Available || state.ended || state.failed || state.thinking || state.turn === state.human) return;
   const token = state.token;
   window.setTimeout(() => {
-    if (token !== state.token || state.ended || state.thinking || state.turn === state.human) return;
+    if (token !== state.token || !t8Available || state.ended || state.failed || state.thinking || state.turn === state.human) return;
     aiTurn();
   }, delay);
 }
@@ -222,8 +213,8 @@ function scheduleAi(delay = 260) {
 function newGame() {
   state.token += 1;
   state.thinking = false;
+  state.failed = false;
   state.human = dom.side.value === 'white' ? WHITE : BLACK;
-  state.level = dom.level.value;
   const size = Number(dom.size.value) || 13;
   const demo = createGame(size, { komi: KOMMI });
   demo.phase = 'playing';
@@ -237,13 +228,14 @@ function newGame() {
   dom.result.textContent = '';
   buildBoard(size);
   render();
-  if (state.turn !== state.human) scheduleAi(320);
+  if (t8Available && state.turn !== state.human) scheduleAi(320);
 }
 
 function undoTurn() {
   if (state.thinking || !state.history.length) return;
   state.token += 1;
   state.ended = false;
+  state.failed = false;
   while (state.history.length) {
     const move = state.history.pop();
     state.board[move.index] = EMPTY;
@@ -252,11 +244,11 @@ function undoTurn() {
     if (move.color === state.human) break;
   }
   render();
-  if (!state.ended && state.turn !== state.human) scheduleAi(180);
+  if (t8Available && !state.ended && state.turn !== state.human) scheduleAi(180);
 }
 
 function handleBoardClick(event) {
-  if (state.ended || state.thinking || state.turn !== state.human) return;
+  if (!t8Available || state.ended || state.failed || state.thinking || state.turn !== state.human) return;
   const cell = event.target.closest('.cell');
   if (!cell) return;
   const index = Number(cell.dataset.index);
@@ -265,10 +257,6 @@ function handleBoardClick(event) {
   if (!state.ended) scheduleAi(180);
 }
 
-dom.level.addEventListener('change', () => {
-  dom.level.dataset.user = '1';
-  if (dom.level.value === 't8' && !t8Available) dom.level.value = 'ab';
-});
 dom.newGame.addEventListener('click', newGame);
 dom.undo.addEventListener('click', undoTurn);
 dom.board.addEventListener('click', handleBoardClick);
@@ -279,18 +267,13 @@ fetch('/api/t8/health', { cache: 'no-store' })
   .then((r) => { if (!r.ok) throw new Error('no t8'); return r.json(); })
   .then(() => {
     t8Available = true;
-    dom.level.dataset.auto = '1';
-    if (dom.level.value === 'ab' && dom.level.dataset.user !== '1') dom.level.value = 't8';
-    state.level = dom.level.value;
     dom.levelHint.textContent = 'T8-trust 本地桥接已连接；每手 60ms。';
+    newGame();
   })
   .catch(() => {
     t8Available = false;
-    const opt = dom.level.querySelector('option[value="t8"]');
-    if (opt) opt.disabled = true;
-    dom.level.value = 'ab';
-    dom.levelHint.textContent = '未连接本地 T8 桥接，当前使用 Alpha-Beta。';
-    if (state.history.length === 0) newGame();
+    dom.levelHint.textContent = 'T8 本地桥接未连接。请先启动 scripts/t8-server.py --port 4194，再刷新。';
+    newGame();
   });
 
 newGame();

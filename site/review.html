@@ -9,6 +9,7 @@
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css?v=1.9.25">
   <link rel="stylesheet" href="./review.css?v=review3">
+  <link rel="stylesheet" href="./theme.css?v=theme1">
 </head>
 <body class="lab-body">
   <a class="skip-link" href="#labMain">跳到复盘内容</a>
@@ -141,7 +142,7 @@
         </div>
         <div class="lab-candidates" id="labCandidates"></div>
         <p class="lab-meta" id="labMeta"></p>
-        <p class="lab-caveat">本地 T8 可用时自动显示前三选和 6000ms 胜率；未连接时可用离线评估。胜率不是真值。</p>
+        <p class="lab-caveat">AI 复盘全部使用本地 T8-trust：启动 scripts/t8-server.py --port 4194 后刷新。未连接时不提供 AB/离线估计。</p>
       </section>
     </aside>
   </main>
