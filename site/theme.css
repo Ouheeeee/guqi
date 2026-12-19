@@ -449,3 +449,16 @@ body .stone { transition: opacity 180ms ease; }
   .board-shell, .board-shell.lab-shell { padding: 10px 10px 12px; }
   .panel { padding: 18px; }
 }
+
+
+/* ---------- strip non-essential copy ------------------------------------ */
+.page-intro,
+.topbar-chip,
+.brand-en,
+.panel-kicker,
+.lab-lead,
+.lab-caveat,
+.lab-meta,
+.footer { display: none !important; }
+.page, .lab-main, .ai-main { padding-top: 30px; padding-bottom: 48px; }
+.topbar { min-height: 68px; padding: 14px 0; }

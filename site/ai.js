@@ -9,6 +9,7 @@ import {
   formatNumber,
   judgeScores,
 } from './game.js?v=1.9.22';
+import { createT8Client } from './t8-client.js';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -37,7 +38,8 @@ const STAR_POINTS = {
   15: new Set(['3,3', '3,11', '7,7', '11,3', '11,11']),
 };
 const KOMMI = 0.5;
-let t8Available = false;
+let t8Available = true;
+const t8Client = createT8Client();
 
 const state = {
   size: 13,
@@ -182,11 +184,7 @@ async function aiTurn() {
   renderInfo();
   let move = -1;
   try {
-    const res = await fetch('/api/t8/move', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ size: state.size, board, turn, ms: 60 }),
-    });
-    const data = await res.json();
+    const data = await t8Client.analyze(state.size, board, turn, 60);
     if (token === state.token && data && Number.isInteger(data.move) && board[data.move] === EMPTY) move = data.move;
   } catch (error) {
     // T8 only: no Alpha-Beta fallback
@@ -263,17 +261,5 @@ dom.board.addEventListener('click', handleBoardClick);
 dom.size.addEventListener('change', newGame);
 dom.side.addEventListener('change', newGame);
 
-fetch('/api/t8/health', { cache: 'no-store' })
-  .then((r) => { if (!r.ok) throw new Error('no t8'); return r.json(); })
-  .then(() => {
-    t8Available = true;
-    dom.levelHint.textContent = 'T8-trust 本地桥接已连接；每手 60ms。';
-    newGame();
-  })
-  .catch(() => {
-    t8Available = false;
-    dom.levelHint.textContent = 'T8 本地桥接未连接。请先启动 scripts/t8-server.py --port 4194，再刷新。';
-    newGame();
-  });
-
+dom.levelHint.textContent = 'T8-trust · 浏览器引擎';
 newGame();

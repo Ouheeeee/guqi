@@ -26,12 +26,16 @@ import {
   undoMove,
   colorName,
 } from './game.js?v=1.9.20';
+import { createT8Client } from './t8-client.js';
 import {
   accountUrl,
   getSavedGame,
   initAccountLink,
   saveLocalGame,
 } from './auth-client.js?v=1.9.3';
+
+const t8AnalyzeClient = createT8Client();
+const t8WinrateClient = createT8Client();
 
 const STAR_POINTS = {
   13: new Set(['3,3', '3,9', '6,6', '9,3', '9,9']),
@@ -1184,76 +1188,45 @@ async function handleAnalyze() {
   try {
     const board = tryMode ? tryBoard() : game.board;
     const turn = tryMode ? nextTryColor() : game.turn;
-    // 全部评估走 T8；无本地桥接时给出明确提示，不回退 AB。
-    const t8Available = await fetch('/api/t8/health', { cache: 'no-store' }).then((r) => r.ok).catch(() => false);
-    if (t8Available) {
-      const [winRes, anaRes] = await Promise.all([
-        fetch('/api/t8/winrate', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ size: game.size, board, turn, games: 500, ms: 2, timeLimitMs: 6000 }),
-        }).catch(() => null),
-        fetch('/api/t8/analyze', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ size: game.size, board, turn, ms: 600 }),
-        }).catch(() => null),
-      ]);
-      const win = winRes && winRes.ok ? await winRes.json() : null;
-      const ana = anaRes && anaRes.ok ? await anaRes.json() : null;
-      if (win && !win.error) {
-        dom.analysisBody.hidden = false;
-        dom.analysisWinbar.hidden = true;
-        dom.analysisCandidates.replaceChildren();
-        if (win.exact) {
-          const label = win.isDraw ? '平局' : win.winner === 1 ? '黑胜' : '白胜';
-          dom.analysisVerdict.innerHTML = `<strong>${label}</strong> · 精确官子`;
-          dom.analysisMeta.textContent = `T8 · 精确求解 ${Math.round(win.exactMs || 0)}ms（不计入 6000ms）· ${game.size} 路`;
-          dom.analysisCandidates.hidden = true;
-        } else {
-          const n = win.blackWins + win.whiteWins + win.draws;
-          const bp = n ? Math.round(win.blackWins / n * 100) : 0;
-          const dp = n ? Math.round(win.draws / n * 100) : 0;
-          const wp = Math.max(0, 100 - bp - dp);
-          dom.analysisVerdict.innerHTML = `<strong>T8 自对弈估计</strong> · 黑 ${bp}% / 白 ${wp}% / 平 ${dp}%`;
-          dom.analysisWinbar.hidden = false;
-          dom.analysisBarBlack.style.width = `${bp}%`;
-          dom.analysisBarDraw.style.width = `${dp}%`;
-          dom.analysisBarWhite.style.width = `${wp}%`;
-          dom.analysisMeta.textContent = `T8 自对弈 ${n} 局 · 2ms/手 · ${Math.round(win.spentMs || 0)}ms / 6000ms · ${game.size} 路 · 胜率不是真值`;
-          if (ana && !ana.error && Array.isArray(ana.top)) {
-            dom.analysisCandidates.hidden = false;
-            const title = document.createElement('p');
-            title.className = 'analysis-candidates-title';
-            title.textContent = 'T8 选点 · 前 3';
-            dom.analysisCandidates.append(title);
-            for (const [index, candidate] of ana.top.slice(0, 3).entries()) {
-              const row = document.createElement('div');
-              row.className = 'analysis-candidate';
-              const move = document.createElement('b');
-              move.textContent = coordinateLabel(candidate.move, game.size);
-              const visits = document.createElement('span');
-              visits.textContent = `访问 ${candidate.visits}`;
-              const rank = document.createElement('em');
-              rank.textContent = `#${index + 1}`;
-              row.append(move, visits, rank);
-              dom.analysisCandidates.append(row);
-            }
-          } else {
-            dom.analysisCandidates.hidden = true;
-          }
-        }
-        return;
-      }
-    }
+    const [ana, win] = await Promise.all([
+      t8AnalyzeClient.analyze(game.size, board, turn, 600),
+      t8WinrateClient.winrate(game.size, board, turn, 6000, 2),
+    ]);
     dom.analysisBody.hidden = false;
-    dom.analysisVerdict.innerHTML = '<strong>T8 本地桥接未连接</strong>';
-    dom.analysisWinbar.hidden = true;
-    dom.analysisCandidates.hidden = true;
-    dom.analysisCandidates.replaceChildren();
-    dom.analysisMeta.textContent = '请先启动 scripts/t8-server.py --port 4194，再刷新页面。';
-    return;
+    const n = win.blackWins + win.whiteWins + win.draws;
+    const bp = n ? Math.round(win.blackWins / n * 100) : 0;
+    const dp = n ? Math.round(win.draws / n * 100) : 0;
+    const wp = Math.max(0, 100 - bp - dp);
+    dom.analysisVerdict.innerHTML = `<strong>T8 自对弈估计</strong> · 黑 ${bp}% / 白 ${wp}% / 平 ${dp}%`;
+    dom.analysisWinbar.hidden = false;
+    dom.analysisBarBlack.style.width = `${bp}%`;
+    dom.analysisBarDraw.style.width = `${dp}%`;
+    dom.analysisBarWhite.style.width = `${wp}%`;
+    dom.analysisMeta.textContent = `T8 自对弈 ${n} 局 · 2ms/手 · ${Math.round(win.spentMs || 0)}ms / 6000ms · ${game.size} 路`;
+    if (ana && Array.isArray(ana.top) && ana.top.length) {
+      dom.analysisCandidates.hidden = false;
+      const title = document.createElement('p');
+      title.className = 'analysis-candidates-title';
+      title.textContent = 'T8 选点 · 前 3';
+      dom.analysisCandidates.append(title);
+      for (const [index, candidate] of ana.top.slice(0, 3).entries()) {
+        const row = document.createElement('div');
+        row.className = 'analysis-candidate';
+        const move = document.createElement('b');
+        move.textContent = coordinateLabel(candidate.move, game.size);
+        const visits = document.createElement('span');
+        visits.textContent = `访问 ${candidate.visits}`;
+        const rank = document.createElement('em');
+        rank.textContent = `#${index + 1}`;
+        row.append(move, visits, rank);
+        dom.analysisCandidates.append(row);
+      }
+    } else {
+      dom.analysisCandidates.hidden = true;
+    }
   } catch (error) {
     dom.analysisBody.hidden = false;
-    dom.analysisVerdict.textContent = '评估失败';
+    dom.analysisVerdict.textContent = 'T8 分析失败';
     dom.analysisMeta.textContent = error?.message || String(error);
   } finally {
     button.disabled = false;

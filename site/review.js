@@ -11,6 +11,7 @@ import {
 } from './game.js?v=1.9.22';
 import { findSecondLineEyeShapes, describeEyeShape } from './eye-model.js?v=review3';
 import { chooseCanonicalMove } from './ai-common.js?v=review3';
+import { createT8Client } from './t8-client.js';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -75,7 +76,7 @@ let aiThinking = false;
 let aiTimer = null;
 let t8Marks = new Map();
 let t8Best = null;
-let t8Available = false;
+let t8Available = true;
 let t8Epoch = 0;
 let t8Controllers = [];
 let winrateEpoch = 0;
@@ -83,16 +84,11 @@ let winrateController = null;
 let trialMoves = [];
 let lastT8Win = null;
 let aiLevel = 'mcts';
-const t8Option = dom.aiLevel.querySelector('option[value="t8"]');
-if (t8Option) {
-  fetch('/api/t8/health', { cache: 'no-store' }).then((r) => {
-    if (!r.ok) throw new Error('no t8');
-    t8Available = true;
-    if (dom.t8) dom.t8.hidden = false;
-    if (dom.t8win) dom.t8win.hidden = false;
-    if (!aiMode && source && !ended) startBoardAnalysis();
-  }).catch(() => { t8Option.remove(); showT8Unavailable(); });
-}
+const t8AnalyzeClient = createT8Client();
+const t8WinrateClient = createT8Client();
+if (dom.t8) dom.t8.hidden = false;
+if (dom.t8win) dom.t8win.hidden = false;
+queueMicrotask(() => { if (!aiMode && source && !ended) startBoardAnalysis(); });
 
 function showT8Unavailable() {
   if (dom.t8) dom.t8.hidden = true;
@@ -248,7 +244,7 @@ function setStep(nextStep) {
 
 function clearOutput() {
   if (t8Marks.size || t8Best) { t8Marks = new Map(); t8Best = null; renderBoard(); }
-  dom.verdict.replaceChildren(makeElement('p', '', 'T8 选点和胜率会自动计算；也可点下方按钮手动重算。'));
+  dom.verdict.replaceChildren(makeElement('p', '', ''));
   dom.winbar.hidden = true;
   dom.candidates.replaceChildren();
   dom.meta.textContent = '';
@@ -854,7 +850,7 @@ async function runT8Winrate({ auto = false } = {}) {
   const snapshotBoard = position.slice();
   const snapshotTurn = turn;
   const snapshotSize = source.size;
-  const ctrl = new AbortController();
+  const ctrl = { aborted: false, abort() { this.aborted = true; } };
   winrateController = ctrl;
   if (!auto) busy = true;
   dom.t8win.disabled = true;
@@ -862,14 +858,9 @@ async function runT8Winrate({ auto = false } = {}) {
   dom.winbar.hidden = true;
   dom.meta.textContent = '';
   try {
-    const res = await fetch('/api/t8/winrate', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      signal: ctrl.signal,
-      body: JSON.stringify({ size: snapshotSize, board: snapshotBoard, turn: snapshotTurn, games: 500, ms: 2, timeLimitMs: 6000 }),
-    });
-    const data = await res.json();
+    const data = await t8WinrateClient.winrate(snapshotSize, snapshotBoard, snapshotTurn, 6000, 2);
     if (!data || data.error) throw new Error(data?.error || 'no result');
-    if (epoch !== winrateEpoch) return;
+    if (ctrl.aborted || epoch !== winrateEpoch) return;
     if (data.exact) {
       const label = data.isDraw ? '平局' : (data.winner === 1 ? '黑胜' : '白胜');
       dom.verdict.replaceChildren(makeElement('p', '', ''),
@@ -887,15 +878,13 @@ async function runT8Winrate({ auto = false } = {}) {
     const dp = n ? Math.round(data.draws / n * 100) : 0;
     const wp = Math.max(0, 100 - bp - dp);
     dom.verdict.children[0].innerHTML = `<strong class="is-estimate">T8 自对弈估计</strong> · 黑 ${bp}% / 白 ${wp}% / 平 ${dp}%`;
-    const prev = lastT8Win;
-    const deltaText = prev ? `；较上次黑胜率 ${prev.blackPct}% → ${bp}%` : '';
-    dom.verdict.children[1].textContent = `当前局面，T8 双方各 ${data.ms}ms 自对弈；6000ms 预算（精确求解不计），实际完成 ${n} 局（黑 ${data.blackWins} / 白 ${data.whiteWins} / 平 ${data.draws}）${deltaText}。只代表 T8 自己下的经验胜率，不是真值。`;
+    dom.verdict.children[1].textContent = `${n} 局 · ${data.ms}ms/手`;
     lastT8Win = { blackPct: bp };
     dom.winbar.hidden = false;
     dom.winBlack.style.width = `${bp}%`;
     dom.winDraw.style.width = `${dp}%`;
     dom.winWhite.style.width = `${wp}%`;
-    dom.meta.textContent = `T8 自对弈 ${n} 局 · ${data.ms}ms/手 · ${data.spentMs}ms / 6000ms（精确另计 ${data.exactMs}ms） · ${source.size} 路`;
+    dom.meta.textContent = `T8 自对弈 ${n} 局 · ${data.ms}ms/手 · ${data.spentMs}ms / 6000ms · ${source.size} 路`;
   } catch (e) {
     if (epoch === winrateEpoch && e.name !== 'AbortError') dom.verdict.replaceChildren(makeElement('p', '', `T8 胜率失败：${e.message}`));
   } finally {
@@ -988,8 +977,7 @@ function applyT8Top(data, ms) {
   dom.verdict.replaceChildren(makeElement('p', '', ''),
     makeElement('p', '', ''));
   dom.verdict.children[0].innerHTML = `<strong class="is-estimate">T8 选点</strong> · 访问数排序`;
-  const actualNote = actualMove !== null ? `；黑/白扁棋 = 棋谱实际下一手 ${coordinateLabel(actualMove, source.size)}` : '';
-  dom.verdict.children[1].textContent = `右侧前 5，棋盘标前三${actualNote}；当前计算 ${ms}ms。访问数只代表搜索关注度，不是胜率。`;
+  dom.verdict.children[1].textContent = `${ms}ms`;
   dom.candidates.replaceChildren();
   for (const [i, c] of top5.entries()) {
     const item = makeElement('div', 'lab-candidate');
@@ -1010,17 +998,15 @@ function startT8Candidates() {
   renderBoard();
   dom.candidates.replaceChildren();
   dom.verdict.replaceChildren(makeElement('p', '', 'T8 选点计算中…'));
-  dom.meta.textContent = '600ms 初版，随后 2s / 4s / 6s 持续更新选点';
   const stages = [600, 2000, 4000, 6000];
+  const snapshot = position.slice();
+  const sideSnap = turn;
+  const sizeSnap = source.size;
   for (const ms of stages) {
-    const ctrl = new AbortController();
+    const ctrl = { aborted: false, abort() { this.aborted = true; } };
     t8Controllers.push(ctrl);
-    fetch('/api/t8/analyze', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      signal: ctrl.signal,
-      body: JSON.stringify({ size: source.size, board: position.slice(), turn, ms }),
-    }).then((r) => r.json()).then((data) => {
-      if (epoch !== t8Epoch || !data || data.error) return;
+    t8AnalyzeClient.analyze(sizeSnap, snapshot, sideSnap, ms).then((data) => {
+      if (epoch !== t8Epoch || ctrl.aborted || !data || data.error) return;
       applyT8Top(data, ms);
     }).catch(() => {});
   }
