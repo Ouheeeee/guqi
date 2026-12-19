@@ -84,8 +84,7 @@ let winrateController = null;
 let trialMoves = [];
 let lastT8Win = null;
 let aiLevel = 'mcts';
-const t8AnalyzeClient = createT8Client();
-const t8WinrateClient = createT8Client();
+const t8Client = createT8Client();
 if (dom.t8) dom.t8.hidden = false;
 if (dom.t8win) dom.t8win.hidden = false;
 queueMicrotask(() => { if (!aiMode && source && !ended) startBoardAnalysis(); });
@@ -858,7 +857,7 @@ async function runT8Winrate({ auto = false } = {}) {
   dom.winbar.hidden = true;
   dom.meta.textContent = '';
   try {
-    const data = await t8WinrateClient.winrate(snapshotSize, snapshotBoard, snapshotTurn, 6000, 2);
+    const data = await t8Client.winrate(snapshotSize, snapshotBoard, snapshotTurn, 6000, 2);
     if (!data || data.error) throw new Error(data?.error || 'no result');
     if (ctrl.aborted || epoch !== winrateEpoch) return;
     if (data.exact) {
@@ -1005,7 +1004,7 @@ function startT8Candidates() {
   for (const ms of stages) {
     const ctrl = { aborted: false, abort() { this.aborted = true; } };
     t8Controllers.push(ctrl);
-    t8AnalyzeClient.analyze(sizeSnap, snapshot, sideSnap, ms).then((data) => {
+    t8Client.analyze(sizeSnap, snapshot, sideSnap, ms).then((data) => {
       if (epoch !== t8Epoch || ctrl.aborted || !data || data.error) return;
       applyT8Top(data, ms);
     }).catch(() => {});

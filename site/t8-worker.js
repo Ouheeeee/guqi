@@ -3,15 +3,30 @@ import { Context, Policy, Value, T8Engine } from './t8-engine.js';
 const engines = new Map();
 let loading = new Map();
 
+async function fetchWeights(name) {
+  const base = new URL('./t8/', import.meta.url);
+  // Prefer gzip: 1 MB value -> 62 KB, 512 KB policy -> 284 KB.
+  try {
+    const r = await fetch(new URL(`${name}.gz`, base), { cache: 'force-cache' });
+    if (!r.ok) throw new Error('gz missing');
+    const buf = await r.arrayBuffer();
+    if (typeof DecompressionStream === 'function') {
+      const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return await new Response(stream).arrayBuffer();
+    }
+    return buf;
+  } catch (error) {
+    const r = await fetch(new URL(`${name}.bin`, base), { cache: 'force-cache' });
+    if (!r.ok) throw new Error(`${name} load failed`);
+    return r.arrayBuffer();
+  }
+}
+
 async function getEngine(size) {
   if (engines.has(size)) return engines.get(size);
   if (!loading.has(size)) {
     loading.set(size, (async () => {
-      const base = new URL('./t8/', import.meta.url);
-      const [pb, vb] = await Promise.all([
-        fetch(new URL(`net-g8-${size}.bin`, base)).then((r) => { if (!r.ok) throw new Error('policy load failed'); return r.arrayBuffer(); }),
-        fetch(new URL('t8trust.bin', base)).then((r) => { if (!r.ok) throw new Error('value load failed'); return r.arrayBuffer(); }),
-      ]);
+      const [pb, vb] = await Promise.all([fetchWeights(`net-g8-${size}`), fetchWeights('t8trust')]);
       const engine = new T8Engine(new Context(size), Policy.fromBuffer(pb, size), new Value(vb));
       engines.set(size, engine);
       return engine;

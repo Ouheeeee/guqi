@@ -34,8 +34,7 @@ import {
   saveLocalGame,
 } from './auth-client.js?v=1.9.3';
 
-const t8AnalyzeClient = createT8Client();
-const t8WinrateClient = createT8Client();
+const t8Client = createT8Client();
 
 const STAR_POINTS = {
   13: new Set(['3,3', '3,9', '6,6', '9,3', '9,9']),
@@ -1189,8 +1188,8 @@ async function handleAnalyze() {
     const board = tryMode ? tryBoard() : game.board;
     const turn = tryMode ? nextTryColor() : game.turn;
     const [ana, win] = await Promise.all([
-      t8AnalyzeClient.analyze(game.size, board, turn, 600),
-      t8WinrateClient.winrate(game.size, board, turn, 6000, 2),
+      t8Client.analyze(game.size, board, turn, 600),
+      t8Client.winrate(game.size, board, turn, 6000, 2),
     ]);
     dom.analysisBody.hidden = false;
     const n = win.blackWins + win.whiteWins + win.draws;
