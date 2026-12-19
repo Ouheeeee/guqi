@@ -11,7 +11,7 @@ import {
 } from './game.js?v=1.9.22';
 import { findSecondLineEyeShapes, describeEyeShape } from './eye-model.js?v=review3';
 import { chooseCanonicalMove } from './ai-common.js?v=review3';
-import { createT8Client } from './t8-client.js?v=claude10';
+import { createT8Client } from './t8-client.js?v=claude11';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -85,7 +85,11 @@ let autoWinPending = false;
 let trialMoves = [];
 let lastT8Win = null;
 let aiLevel = 'mcts';
-const t8Client = createT8Client();
+let t8Client = null;
+function restartT8AnalyzeClient() {
+  if (t8Client) { try { t8Client.terminate(); } catch (error) { /* ignore */ } }
+  t8Client = createT8Client();
+}
 if (dom.t8) dom.t8.hidden = false;
 if (dom.t8win) dom.t8win.hidden = false;
 queueMicrotask(() => { if (!aiMode && source && !ended) startBoardAnalysis(); });
@@ -857,6 +861,7 @@ async function runT8Winrate({ auto = false } = {}) {
   dom.verdict.replaceChildren(makeElement('p', '', 'T8 自对弈统计中…'));
   dom.winbar.hidden = true;
   dom.meta.textContent = '';
+  if (!t8Client) t8Client = createT8Client();
   try {
     const data = await t8Client.winrate(snapshotSize, snapshotBoard, snapshotTurn, 6000, 2);
     if (!data || data.error) throw new Error(data?.error || 'no result');
@@ -964,6 +969,7 @@ function startBoardAnalysis() {
   if (aiMode || !source || ended || busy) return;
   abortT8();
   abortWinrate();
+  restartT8AnalyzeClient();
   autoWinPending = true;
   startT8Candidates();
 }
@@ -996,13 +1002,14 @@ function applyT8Top(data, ms) {
 
 function startT8Candidates() {
   if (!source || ended || busy) return;
+  if (!t8Client) t8Client = createT8Client();
   abortT8();
   const epoch = t8Epoch;
   t8Marks = new Map();
   renderBoard();
   dom.candidates.replaceChildren();
   dom.verdict.replaceChildren(makeElement('p', '', 'T8 选点计算中…'));
-  const stages = [600, 2000, 4000, 6000];
+  const stages = [20, 200, 800, 2000, 4000, 6000];
   const snapshot = position.slice();
   const sideSnap = turn;
   const sizeSnap = source.size;
