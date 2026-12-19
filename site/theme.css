@@ -468,9 +468,9 @@ body .lab-board .cell .t8-mark,
 body .board .cell .t8-mark,
 body .lab-board .cell .t8-mark.t8-side-white,
 body .board .cell .t8-mark.t8-side-white {
-  border: 2px solid #171513 !important;
+  border: 2px solid #0b1f14 !important;
   box-shadow: 0 1px 4px rgba(47, 50, 36, 0.24) !important;
 }
-body .lab-board .cell .t8-rank-1 { background: #4f6446 !important; opacity: 0.97 !important; }
-body .lab-board .cell .t8-rank-2 { background: #72876a !important; opacity: 0.94 !important; }
-body .lab-board .cell .t8-rank-3 { background: #9fb493 !important; opacity: 0.9 !important; }
+body .lab-board .cell .t8-rank-1 { background: #2f9e62 !important; opacity: 0.96 !important; }
+body .lab-board .cell .t8-rank-2 { background: #69c88c !important; opacity: 0.86 !important; }
+body .lab-board .cell .t8-rank-3 { background: #b5e7c7 !important; opacity: 0.78 !important; }
