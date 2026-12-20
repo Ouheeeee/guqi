@@ -11,7 +11,7 @@ import {
 } from './game.js?v=1.9.22';
 import { findSecondLineEyeShapes, describeEyeShape } from './eye-model.js?v=review3';
 import { chooseCanonicalMove } from './ai-common.js?v=review3';
-import { createT8Client } from './t8-client.js?v=claude11';
+import { createT8Client } from './t8-client.js?v=claude13';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -86,6 +86,7 @@ let trialMoves = [];
 let lastT8Win = null;
 let aiLevel = 'mcts';
 let t8Client = null;
+let t8WinrateClient = null;
 function restartT8AnalyzeClient() {
   if (t8Client) { try { t8Client.terminate(); } catch (error) { /* ignore */ } }
   t8Client = createT8Client();
@@ -845,6 +846,27 @@ function showEstimate(estimateResult, note = '') {
   dom.meta.textContent = `${estimateResult.candidates} 个候选 · 共 ${estimateResult.total.toLocaleString()} 局 · 约 ${estimateResult.perCandidate} 局/候选 · ${Math.round(estimateResult.ms)} ms · ${source.size} 路 · 策略：${policy}`;
 }
 
+function renderWinrate(data, partial) {
+  const n = data.blackWins + data.whiteWins + data.draws;
+  if (!n) return;
+  const bp = Math.round(data.blackWins / n * 100);
+  const dp = Math.round(data.draws / n * 100);
+  const wp = Math.max(0, 100 - bp - dp);
+  dom.verdict.replaceChildren(makeElement('p', '', ''),
+    makeElement('p', '', ''));
+  const tag = partial ? 'T8 自对弈预估' : 'T8 自对弈估计';
+  dom.verdict.children[0].innerHTML = `<strong class="is-estimate">${tag}</strong> · 黑 ${bp}% / 白 ${wp}% / 平 ${dp}%`;
+  dom.verdict.children[1].textContent = partial
+    ? `${n} 局 · ${Math.max(2, Math.round(data.elapsedMs / 1000))}s / 8s · 计算中`
+    : `${n} 局 · ${data.ms}ms/手 · 8s`;
+  lastT8Win = { blackPct: bp };
+  dom.winbar.hidden = false;
+  dom.winBlack.style.width = `${bp}%`;
+  dom.winDraw.style.width = `${dp}%`;
+  dom.winWhite.style.width = `${wp}%`;
+  dom.meta.textContent = `T8 自对弈 ${n} 局 · ${data.ms}ms/手 · ${partial ? '更新中' : '8s'}`;
+}
+
 async function runT8Winrate({ auto = false } = {}) {
   if (!source || ended) return;
   if (!auto && busy) return;
@@ -861,37 +883,26 @@ async function runT8Winrate({ auto = false } = {}) {
   dom.verdict.replaceChildren(makeElement('p', '', 'T8 自对弈统计中…'));
   dom.winbar.hidden = true;
   dom.meta.textContent = '';
-  if (!t8Client) t8Client = createT8Client();
+  if (!t8WinrateClient) t8WinrateClient = createT8Client();
+  const apply = (data, partial) => {
+    if (ctrl.aborted || epoch !== winrateEpoch || !data || data.error) return;
+    renderWinrate(data, partial);
+  };
   try {
-    const data = await t8Client.winrate(snapshotSize, snapshotBoard, snapshotTurn, 6000, 2);
+    const data = await t8WinrateClient.winrate(snapshotSize, snapshotBoard, snapshotTurn, 8000, 2, 1, (p) => apply(p, true));
     if (!data || data.error) throw new Error(data?.error || 'no result');
     if (ctrl.aborted || epoch !== winrateEpoch) return;
     if (data.exact) {
       const label = data.isDraw ? '平局' : (data.winner === 1 ? '黑胜' : '白胜');
-      dom.verdict.replaceChildren(makeElement('p', '', ''),
-        makeElement('p', '', ''));
+      dom.verdict.replaceChildren(makeElement('p', '', ''), makeElement('p', '', ''));
       dom.verdict.children[0].innerHTML = `<strong class="is-exact">精确官子</strong> · ${label}`;
-      dom.verdict.children[1].textContent = `当前局面已精确求解，不运行 T8 自对弈；精确求解 ${data.exactMs}ms（不计入 6000ms 预算）。`;
+      dom.verdict.children[1].textContent = `精确求解 ${data.exactMs}ms`;
       dom.winbar.hidden = true;
-      dom.meta.textContent = `精确官子 · ${data.exactMs}ms · ${source.size} 路`;
       return;
     }
-    const n = data.blackWins + data.whiteWins + data.draws;
-    dom.verdict.replaceChildren(makeElement('p', '', ''),
-      makeElement('p', '', ''));
-    const bp = n ? Math.round(data.blackWins / n * 100) : 0;
-    const dp = n ? Math.round(data.draws / n * 100) : 0;
-    const wp = Math.max(0, 100 - bp - dp);
-    dom.verdict.children[0].innerHTML = `<strong class="is-estimate">T8 自对弈估计</strong> · 黑 ${bp}% / 白 ${wp}% / 平 ${dp}%`;
-    dom.verdict.children[1].textContent = `${n} 局 · ${data.ms}ms/手`;
-    lastT8Win = { blackPct: bp };
-    dom.winbar.hidden = false;
-    dom.winBlack.style.width = `${bp}%`;
-    dom.winDraw.style.width = `${dp}%`;
-    dom.winWhite.style.width = `${wp}%`;
-    dom.meta.textContent = `T8 自对弈 ${n} 局 · ${data.ms}ms/手 · ${data.spentMs}ms / 6000ms · ${source.size} 路`;
+    renderWinrate(data, false);
   } catch (e) {
-    if (epoch === winrateEpoch && e.name !== 'AbortError') dom.verdict.replaceChildren(makeElement('p', '', `T8 胜率失败：${e.message}`));
+    if (epoch === winrateEpoch && !ctrl.aborted && e.name !== 'AbortError') dom.verdict.replaceChildren(makeElement('p', '', `T8 胜率失败：${e.message}`));
   } finally {
     if (epoch === winrateEpoch) {
       if (!auto) busy = false;
@@ -962,6 +973,10 @@ function abortWinrate() {
   winrateEpoch += 1;
   if (winrateController) winrateController.abort();
   winrateController = null;
+  if (t8WinrateClient) {
+    try { t8WinrateClient.terminate(); } catch (error) { /* ignore */ }
+    t8WinrateClient = null;
+  }
 }
 
 function startBoardAnalysis() {

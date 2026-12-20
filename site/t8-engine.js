@@ -344,7 +344,7 @@ export class T8Engine {
     return { move: z.a, work: z.work, top: top.slice(0, 16), value: z.value, exact: 0 };
   }
   /* T8 self-play winrate; 2ms/move default like the local bridge. */
-  winrate(board, turn, { timeLimitMs = 6000, ms = 2, games = 500, seed = 1 } = {}) {
+  winrate(board, turn, { timeLimitMs = 8000, ms = 2, games = 500, seed = 1, onProgress = null, progressStart = 2000, progressEvery = 1000 } = {}) {
     const c = this.context;
     const start = performance.now();
     const deadline = start + Math.max(200, timeLimitMs - 120);
@@ -354,6 +354,12 @@ export class T8Engine {
     let made = 0;
     let spent = 0;
     let rng = new RNG(seed);
+    let nextProgress = progressStart;
+    const snapshot = (partial) => ({
+      games: made, ms, blackWins, whiteWins, draws,
+      spentMs: Math.round(spent), elapsedMs: Math.round(performance.now() - start),
+      timeLimitMs, exact: false, partial,
+    });
     while (made < games && performance.now() < deadline) {
       const b = board.slice();
       let t = turn;
@@ -377,12 +383,13 @@ export class T8Engine {
       // d = 2*(W-B)-1 ; black wins if B + .5 < W, i.e. d > 0
       if (d > 0) blackWins += 1; else if (d < 0) whiteWins += 1; else draws += 1;
       made += 1;
+      const now = performance.now();
+      if (onProgress && now - start >= nextProgress && now - start < timeLimitMs - 50) {
+        onProgress(snapshot(true));
+        nextProgress += progressEvery;
+      }
     }
-    return {
-      games: made, ms, blackWins, whiteWins, draws,
-      spentMs: Math.round(spent), elapsedMs: Math.round(performance.now() - start),
-      timeLimitMs, exact: false,
-    };
+    return snapshot(false);
   }
 }
 

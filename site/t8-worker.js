@@ -1,4 +1,4 @@
-import { Context, Policy, Value, T8Engine } from './t8-engine.js?v=claude11';
+import { Context, Policy, Value, T8Engine } from './t8-engine.js?v=claude13';
 
 const engines = new Map();
 let loading = new Map();
@@ -54,7 +54,12 @@ self.onmessage = async (event) => {
   try {
     const engine = await getEngine(Number(size));
     if (type === 'winrate') {
-      const out = engine.winrate(board, Number(turn), { timeLimitMs: Number(timeLimitMs || 6000), ms: Number(ms || 2), seed: Number(seed || 1) });
+      const out = engine.winrate(board, Number(turn), {
+        timeLimitMs: Number(timeLimitMs || 8000),
+        ms: Number(ms || 2),
+        seed: Number(seed || 1),
+        onProgress: (p) => self.postMessage({ id, progress: true, ...p }),
+      });
       self.postMessage({ id, ...out });
       return;
     }
