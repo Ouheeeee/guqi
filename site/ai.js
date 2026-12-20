@@ -9,7 +9,7 @@ import {
   formatNumber,
   judgeScores,
 } from './game.js?v=1.9.22';
-import { createT8Client } from './t8-client.js?v=claude11';
+import { createT8Client } from './t8-client.js?v=claude12';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -21,6 +21,12 @@ const dom = {
   levelHint: $('#aiLevelHint'),
   newGame: $('#aiNew'),
   undo: $('#aiUndo'),
+  tryBtn: $('#aiTry'),
+  save: $('#aiSave'),
+  tryBar: $('#aiTryBar'),
+  tryInfo: $('#aiTryInfo'),
+  tryUndo: $('#aiTryUndo'),
+  tryReset: $('#aiTryReset'),
   status: $('#aiStatus'),
   statusBox: $('#aiStatusBox'),
   result: $('#aiResult'),
@@ -51,8 +57,26 @@ const state = {
   ended: false,
   thinking: false,
   failed: false,
+  tryMode: false,
+  tryMoves: [],
+  startedAt: 0,
   token: 0,
 };
+
+function otherColor(color) {
+  return color === BLACK ? WHITE : BLACK;
+}
+
+function tryNextColor() {
+  return state.tryMoves.length % 2 === 0 ? state.turn : otherColor(state.turn);
+}
+
+function viewBoard() {
+  if (!state.tryMode) return state.board;
+  const b = state.board.slice();
+  for (const move of state.tryMoves) b[move.index] = move.color;
+  return b;
+}
 
 function makeElement(tag, className, text = '') {
   const el = document.createElement(tag);
@@ -87,9 +111,12 @@ function buildBoard(size) {
 }
 
 function render() {
-  const { size, board } = state;
+  const { size } = state;
+  const board = viewBoard();
   const cells = dom.board.children;
   if (cells.length !== size * size) buildBoard(size);
+  const trialMap = state.tryMode ? new Map(state.tryMoves.map((m, i) => [m.index, i + 1])) : null;
+  const lastIndex = state.tryMode ? (state.tryMoves.length ? state.tryMoves[state.tryMoves.length - 1].index : -1) : state.last;
   for (let index = 0; index < cells.length; index += 1) {
     const cell = cells[index];
     const value = board[index];
@@ -102,9 +129,11 @@ function render() {
     cell.classList.toggle('star', Boolean(STAR_POINTS[size]?.has(`${row},${col}`)));
     if (value !== EMPTY) {
       const stone = stoneMarkup(value);
-      if (index === state.last) stone.classList.add('last');
+      if (index === lastIndex) stone.classList.add('last');
       cell.append(stone);
-      cell.setAttribute('aria-label', `${coordinateLabel(index, size)}，${colorName(value)}`);
+      const trialNumber = trialMap?.get(index);
+      if (trialNumber) cell.append(makeElement('span', 'try-number', String(trialNumber)));
+      cell.setAttribute('aria-label', `${coordinateLabel(index, size)}，${colorName(value)}${trialNumber ? `，试下第${trialNumber}手` : ''}`);
     } else {
       cell.setAttribute('aria-label', `${coordinateLabel(index, size)}，空位`);
     }
@@ -113,20 +142,31 @@ function render() {
 }
 
 function renderInfo() {
-  const analysis = analyzeGroups(state.board, state.size);
+  const board = viewBoard();
+  const turn = state.tryMode ? tryNextColor() : state.turn;
+  const analysis = analyzeGroups(board, state.size);
   const result = judgeScores({ black: analysis.black, white: analysis.white }, KOMMI);
   dom.black.textContent = String(analysis.black);
   dom.white.textContent = String(analysis.white);
-  dom.turn.textContent = colorName(state.turn);
-  dom.empty.textContent = String(state.board.filter((v) => v === EMPTY).length);
+  dom.turn.textContent = colorName(turn);
+  dom.empty.textContent = String(board.filter((v) => v === EMPTY).length);
   dom.rule.textContent = '黑方加贴 0.5 间后，间数少者胜；同数白胜。';
   dom.gameLabel.textContent = `${state.size} 路 · 你执${state.human === BLACK ? '黑' : '白'}`;
+  dom.tryBar.hidden = !state.tryMode;
+  if (state.tryMode) dom.tryInfo.textContent = `试下 · ${state.tryMoves.length} 手`;
+  dom.tryBtn.textContent = state.tryMode ? '退出试下' : '试下';
+  dom.tryBtn.setAttribute('aria-pressed', state.tryMode ? 'true' : 'false');
+  dom.board.classList.toggle('is-try', state.tryMode);
 
   let text = '';
   let phase = '';
   let cls = '';
   let resultText = '';
-  if (!t8Available) {
+  if (state.tryMode) {
+    phase = '试下';
+    text = state.tryMoves.length ? `试下 · 已摆 ${state.tryMoves.length} 手` : '点击空格开始试下';
+    cls = 'is-human';
+  } else if (!t8Available) {
     phase = 'T8 未连接';
     text = 'T8 本地桥接未连接，AI 无法落子';
     cls = 'is-ended';
@@ -156,7 +196,10 @@ function renderInfo() {
   dom.result.textContent = resultText;
   dom.phase.textContent = phase;
   dom.board.classList.toggle('is-thinking', state.thinking);
-  dom.undo.disabled = state.thinking || !state.history.length || !t8Available;
+  dom.undo.disabled = !t8Available || state.tryMode || !state.history.some((m) => m.color === state.human);
+  dom.tryBtn.disabled = state.thinking && !state.tryMode;
+  dom.tryUndo.disabled = !state.tryMode || !state.tryMoves.length;
+  dom.tryReset.disabled = !state.tryMode || !state.tryMoves.length;
 }
 
 function place(index, color) {
@@ -223,6 +266,9 @@ function newGame() {
   state.history = [];
   state.last = -1;
   state.ended = false;
+  state.tryMode = false;
+  state.tryMoves = [];
+  state.startedAt = Date.now();
   dom.result.textContent = '';
   buildBoard(size);
   render();
@@ -230,7 +276,9 @@ function newGame() {
 }
 
 function undoTurn() {
-  if (state.thinking || !state.history.length) return;
+  if (state.tryMode) return;
+  if (!state.history.some((m) => m.color === state.human)) return;
+  if (state.thinking) { state.token += 1; state.thinking = false; }
   state.token += 1;
   state.ended = false;
   state.failed = false;
@@ -245,18 +293,88 @@ function undoTurn() {
   if (t8Available && !state.ended && state.turn !== state.human) scheduleAi(180);
 }
 
+function saveRecord() {
+  const analysis = analyzeGroups(state.board, state.size);
+  const result = state.ended ? { ...judgeScores({ black: analysis.black, white: analysis.white }, KOMMI), reason: 'board-full' } : null;
+  const stateRec = {
+    size: state.size, komi: KOMMI, board: state.board.slice(),
+    phase: state.ended ? 'ended' : 'playing', turn: state.turn,
+    history: state.history.map((m, i) => ({ index: m.index, color: m.color, moveNumber: i + 1 })),
+    lastMove: state.last >= 0 ? state.last : null,
+    result, startedAt: state.startedAt, layoutId: null,
+  };
+  const humanLabel = state.human === BLACK ? '黑' : '白';
+  const id = (crypto.randomUUID && crypto.randomUUID()) || `local-${Date.now()}`;
+  const game = {
+    id, kind: 'local', title: `${state.size} 路 · AI 对弈 · 你执${humanLabel}`,
+    size: state.size, komi: KOMMI, phase: stateRec.phase, moves: state.history.length,
+    winner: result?.winner ?? null, reason: state.ended ? 'board-full' : null,
+    roomCode: null, createdAt: state.startedAt, updatedAt: Date.now(),
+    ai: 'T8-trust', humanColor: state.human, aiColor: otherColor(state.human),
+    state: stateRec,
+  };
+  const doc = { format: 'guqi-records-v1', scope: 'single', exportedAt: new Date().toISOString(), games: [game] };
+  const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `guqi-ai-${state.size}-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function toggleTry() {
+  if (!state.tryMode && state.thinking) return;
+  if (state.tryMode) {
+    state.tryMode = false;
+    state.tryMoves = [];
+    render();
+    if (t8Available && !state.ended && state.turn !== state.human) scheduleAi(180);
+  } else {
+    state.tryMode = true;
+    state.tryMoves = [];
+    render();
+  }
+}
+
+function tryUndo() {
+  if (!state.tryMode || !state.tryMoves.length) return;
+  state.tryMoves.pop();
+  render();
+}
+
+function tryReset() {
+  if (!state.tryMode) return;
+  state.tryMoves = [];
+  render();
+}
+
 function handleBoardClick(event) {
-  if (!t8Available || state.ended || state.failed || state.thinking || state.turn !== state.human) return;
   const cell = event.target.closest('.cell');
   if (!cell) return;
   const index = Number(cell.dataset.index);
-  if (!Number.isInteger(index) || state.board[index] !== EMPTY) return;
+  if (!Number.isInteger(index)) return;
+  if (state.tryMode) {
+    if (state.thinking) return;
+    if (viewBoard()[index] !== EMPTY) return;
+    state.tryMoves.push({ index, color: tryNextColor() });
+    render();
+    return;
+  }
+  if (!t8Available || state.ended || state.failed || state.thinking || state.turn !== state.human) return;
+  if (state.board[index] !== EMPTY) return;
   if (!place(index, state.turn)) return;
   if (!state.ended) scheduleAi(180);
 }
 
 dom.newGame.addEventListener('click', newGame);
 dom.undo.addEventListener('click', undoTurn);
+dom.tryBtn.addEventListener('click', toggleTry);
+dom.save.addEventListener('click', saveRecord);
+dom.tryUndo.addEventListener('click', tryUndo);
+dom.tryReset.addEventListener('click', tryReset);
 dom.board.addEventListener('click', handleBoardClick);
 dom.size.addEventListener('change', newGame);
 dom.side.addEventListener('change', newGame);

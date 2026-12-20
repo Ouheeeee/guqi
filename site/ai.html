@@ -8,7 +8,7 @@
   <title>AI 对弈 · 孤棋</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css?v=lab81">
-  <link rel="stylesheet" href="./ai.css?v=lab81">
+  <link rel="stylesheet" href="./ai.css?v=claude12">
   <link rel="stylesheet" href="./theme.css?v=claude9">
 </head>
 <body class="lab-body ai-body">
@@ -87,9 +87,16 @@
           <strong class="ai-engine">T8-trust</strong>
         </div>
         <p class="ai-hint" id="aiLevelHint">T8-trust · 浏览器引擎</p>
-        <div class="ai-actions">
+        <div class="ai-actions ai-actions-four">
           <button type="button" class="btn btn-primary" id="aiNew">重新开局</button>
           <button type="button" class="btn btn-soft" id="aiUndo">悔棋</button>
+          <button type="button" class="btn btn-soft" id="aiTry">试下</button>
+          <button type="button" class="btn btn-soft" id="aiSave">保存棋谱</button>
+        </div>
+        <div class="ai-try-bar" id="aiTryBar" hidden>
+          <span id="aiTryInfo">试下 · 0 手</span>
+          <button type="button" class="text-button" id="aiTryUndo">悔一手</button>
+          <button type="button" class="text-button" id="aiTryReset">重来</button>
         </div>
       </section>
 
@@ -115,6 +122,6 @@
     <span>T8-trust · 浏览器引擎</span>
   </footer>
 
-  <script type="module" src="./ai.js?v=claude11"></script>
+  <script type="module" src="./ai.js?v=claude12"></script>
 </body>
 </html>
