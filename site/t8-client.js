@@ -1,6 +1,6 @@
 /* Promise wrapper around the T8 web worker. No network / no C++ bridge needed. */
 export function createT8Client() {
-  const worker = new Worker(new URL('./t8-worker.js?v=claude13', import.meta.url), { type: 'module' });
+  const worker = new Worker(new URL('./t8-worker.js?v=claude14', import.meta.url), { type: 'module' });
   let seq = 0;
   const pending = new Map();
   worker.onmessage = (event) => {

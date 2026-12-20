@@ -344,7 +344,7 @@ export class T8Engine {
     return { move: z.a, work: z.work, top: top.slice(0, 16), value: z.value, exact: 0 };
   }
   /* T8 self-play winrate; 2ms/move default like the local bridge. */
-  winrate(board, turn, { timeLimitMs = 8000, ms = 2, games = 500, seed = 1, onProgress = null, progressStart = 2000, progressEvery = 1000 } = {}) {
+  winrate(board, turn, { timeLimitMs = 8000, ms = 2, games = 500, seed = 1, onProgress = null, progressStart = 4000, progressEvery = 2000 } = {}) {
     const c = this.context;
     const start = performance.now();
     const deadline = start + Math.max(200, timeLimitMs - 120);

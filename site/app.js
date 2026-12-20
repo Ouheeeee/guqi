@@ -26,7 +26,7 @@ import {
   undoMove,
   colorName,
 } from './game.js?v=1.9.20';
-import { createT8Client } from './t8-client.js?v=claude13';
+import { createT8Client } from './t8-client.js?v=claude14';
 import {
   accountUrl,
   getSavedGame,
@@ -1201,7 +1201,7 @@ async function handleAnalyze() {
     dom.analysisBarBlack.style.width = `${bp}%`;
     dom.analysisBarDraw.style.width = `${dp}%`;
     dom.analysisBarWhite.style.width = `${wp}%`;
-    dom.analysisMeta.textContent = `T8 自对弈 ${n} 局 · 2ms/手 · ${Math.round(win.spentMs || 0)}ms / 6000ms · ${game.size} 路`;
+    dom.analysisMeta.textContent = `T8 自对弈 ${n} 局 · ${game.size} 路`;
     if (ana && Array.isArray(ana.top) && ana.top.length) {
       dom.analysisCandidates.hidden = false;
       const title = document.createElement('p');

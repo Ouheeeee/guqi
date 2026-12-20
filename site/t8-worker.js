@@ -1,4 +1,4 @@
-import { Context, Policy, Value, T8Engine } from './t8-engine.js?v=claude13';
+import { Context, Policy, Value, T8Engine } from './t8-engine.js?v=claude14';
 
 const engines = new Map();
 let loading = new Map();

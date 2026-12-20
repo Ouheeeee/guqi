@@ -9,7 +9,7 @@ import {
   formatNumber,
   judgeScores,
 } from './game.js?v=1.9.22';
-import { createT8Client } from './t8-client.js?v=claude13';
+import { createT8Client } from './t8-client.js?v=claude14';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {

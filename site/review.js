@@ -11,7 +11,7 @@ import {
 } from './game.js?v=1.9.22';
 import { findSecondLineEyeShapes, describeEyeShape } from './eye-model.js?v=review3';
 import { chooseCanonicalMove } from './ai-common.js?v=review3';
-import { createT8Client } from './t8-client.js?v=claude13';
+import { createT8Client } from './t8-client.js?v=claude14';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -856,15 +856,13 @@ function renderWinrate(data, partial) {
     makeElement('p', '', ''));
   const tag = partial ? 'T8 自对弈预估' : 'T8 自对弈估计';
   dom.verdict.children[0].innerHTML = `<strong class="is-estimate">${tag}</strong> · 黑 ${bp}% / 白 ${wp}% / 平 ${dp}%`;
-  dom.verdict.children[1].textContent = partial
-    ? `${n} 局 · ${Math.max(2, Math.round(data.elapsedMs / 1000))}s / 8s · 计算中`
-    : `${n} 局 · ${data.ms}ms/手 · 8s`;
+  dom.verdict.children[1].textContent = `${n} 局`;
   lastT8Win = { blackPct: bp };
   dom.winbar.hidden = false;
   dom.winBlack.style.width = `${bp}%`;
   dom.winDraw.style.width = `${dp}%`;
   dom.winWhite.style.width = `${wp}%`;
-  dom.meta.textContent = `T8 自对弈 ${n} 局 · ${data.ms}ms/手 · ${partial ? '更新中' : '8s'}`;
+  dom.meta.textContent = `T8 自对弈 ${n} 局`;
 }
 
 async function runT8Winrate({ auto = false } = {}) {
@@ -998,7 +996,7 @@ function applyT8Top(data, ms) {
   dom.verdict.replaceChildren(makeElement('p', '', ''),
     makeElement('p', '', ''));
   dom.verdict.children[0].innerHTML = `<strong class="is-estimate">T8 选点</strong> · 访问数排序`;
-  dom.verdict.children[1].textContent = `${ms}ms`;
+  dom.verdict.children[1].textContent = '';
   dom.candidates.replaceChildren();
   for (const [i, c] of top5.entries()) {
     const item = makeElement('div', 'lab-candidate');
