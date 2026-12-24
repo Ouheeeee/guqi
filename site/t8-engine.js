@@ -198,17 +198,21 @@ export class Value {
 const CFG = { wp: 0.55, wd: 12, cp: 0.86, uniform: 0.025, mix: 0.5 };
 
 export class Tree {
-  constructor(c, p, v, capacity = 40000) {
+  constructor(c, p, v, capacity = 40000, extras = null) {
     this.c = c;
     this.p = p;
     this.v = v;
+    this.extras = extras;
+    this.spatial = extras?.spatial || null;
+    this.inner = extras?.inner || null;
+    this.rootRingBias = null;
     this.cfg = CFG;
     this.nodes = [];
     this.edges = [];
     this.maxNodes = capacity;
     this.maxEdges = Math.min(3000000, capacity * c.m);
   }
-  add(s, side, absolute, rng) {
+  add(s, side, absolute, rng, isRoot = false) {
     const cfg = this.cfg;
     const sign = side === 1 ? 1 : -1;
     const base = this.edges.length;
@@ -225,7 +229,8 @@ export class Tree {
       const a = s.e[(j + off) % m];
       const del = this.v.delta(this.c, s, a, side);
       const d = sign * del;
-      const z = cfg.wp * this.p.q[side][s.patch[a]] + cfg.wd * d;
+      const ring = isRoot && this.rootRingBias ? this.rootRingBias[a] : 0;
+      const z = cfg.wp * this.p.q[side][s.patch[a]] + cfg.wd * d + ring;
       this.edges.push({ prior: z, delta: del, a, child: -1 });
       if (z > mx) mx = z;
       if (d > maxd) maxd = d;
@@ -240,6 +245,7 @@ export class Tree {
       const e = this.edges[i];
       e.prior = e.prior * ((1 - cfg.uniform) / sum) + cfg.uniform / m;
     }
+    if (!isRoot && this.inner && this.inner.eligible) this.inner.adjustEdges(this.edges, base, m, s, side);
     const staticV = sign * (absolute - 0.5) - this.v.bias;
     const afterV = sign * (absolute - 0.5) + maxd + this.v.bias;
     const leaf = (1 - cfg.mix) * staticV + cfg.mix * afterV;
@@ -254,8 +260,15 @@ export class Tree {
     if (m === 1) { result.a = root.e[0]; result.visits[result.a] = 1; return result; }
     this.nodes.length = 0;
     this.edges.length = 0;
+    if (this.inner) this.inner.prepare(root);
+    this.rootRingBias = null;
+    if (this.spatial && root.l > 14) {
+      this.spatial.forward(root, side);
+      this.rootRingBias = this.spatial.bias;
+    }
     const initial = this.v.eval(this.c, root);
-    this.add(root, side, initial, rng);
+    this.add(root, side, initial, rng, true);
+    this.rootRingBias = null;
     const path = new Int32Array(256);
     let count = 0;
     const t0 = performance.now();
@@ -326,17 +339,18 @@ export class Tree {
 }
 
 export class T8Engine {
-  constructor(context, policy, value) {
+  constructor(context, policy, value, extras = null) {
     this.context = context;
     this.policy = policy;
     this.value = value;
+    this.extras = extras;
     this.capacity = 40000;
   }
   analyze(board, turn, ms = 600, seed = 1) {
     const c = this.context;
     const root = new State(c, board);
     if (root.l === 0) throw new Error('full board');
-    const tree = new Tree(c, this.policy, this.value, this.capacity);
+    const tree = new Tree(c, this.policy, this.value, this.capacity, this.extras);
     const z = tree.search(root, turn, seed, 1e9, ms);
     const top = [];
     for (let i = 0; i < c.m; i += 1) if (z.visits[i] > 0) top.push({ move: i, visits: z.visits[i] });
@@ -367,7 +381,7 @@ export class T8Engine {
       while (b.includes(0)) {
         const before = performance.now();
         const root = new State(c, b);
-        const tree = new Tree(c, this.policy, this.value, 12000);
+        const tree = new Tree(c, this.policy, this.value, 12000, this.extras);
         const left = deadline - performance.now();
         if (left <= 0) break;
         const z = tree.search(root, t, s >>> 0, 1e9, Math.min(ms, left));

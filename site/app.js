@@ -26,7 +26,7 @@ import {
   undoMove,
   colorName,
 } from './game.js?v=1.9.20';
-import { createT8Client } from './t8-client.js?v=claude14';
+import { createT8Client } from './t8-client.js?v=f18-1';
 import {
   accountUrl,
   getSavedGame,
@@ -1185,6 +1185,7 @@ async function handleAnalyze() {
   dom.analysisCandidates.replaceChildren();
   await new Promise((resolve) => window.setTimeout(resolve, 20));
   try {
+    const eng = game.size === 15 ? 'F18' : 'T8';
     const board = tryMode ? tryBoard() : game.board;
     const turn = tryMode ? nextTryColor() : game.turn;
     const [ana, win] = await Promise.all([
@@ -1196,17 +1197,17 @@ async function handleAnalyze() {
     const bp = n ? Math.round(win.blackWins / n * 100) : 0;
     const dp = n ? Math.round(win.draws / n * 100) : 0;
     const wp = Math.max(0, 100 - bp - dp);
-    dom.analysisVerdict.innerHTML = `<strong>T8 自对弈估计</strong> · 黑 ${bp}% / 白 ${wp}% / 平 ${dp}%`;
+    dom.analysisVerdict.innerHTML = `<strong>${eng} 自对弈估计</strong> · 黑 ${bp}% / 白 ${wp}% / 平 ${dp}%`;
     dom.analysisWinbar.hidden = false;
     dom.analysisBarBlack.style.width = `${bp}%`;
     dom.analysisBarDraw.style.width = `${dp}%`;
     dom.analysisBarWhite.style.width = `${wp}%`;
-    dom.analysisMeta.textContent = `T8 自对弈 ${n} 局 · ${game.size} 路`;
+    dom.analysisMeta.textContent = `${eng} 自对弈 ${n} 局 · ${game.size} 路`;
     if (ana && Array.isArray(ana.top) && ana.top.length) {
       dom.analysisCandidates.hidden = false;
       const title = document.createElement('p');
       title.className = 'analysis-candidates-title';
-      title.textContent = 'T8 选点 · 前 3';
+      title.textContent = `${eng} 选点 · 前 3`;
       dom.analysisCandidates.append(title);
       for (const [index, candidate] of ana.top.slice(0, 3).entries()) {
         const row = document.createElement('div');
@@ -1225,7 +1226,7 @@ async function handleAnalyze() {
     }
   } catch (error) {
     dom.analysisBody.hidden = false;
-    dom.analysisVerdict.textContent = 'T8 分析失败';
+    dom.analysisVerdict.textContent = `${game.size === 15 ? 'F18' : 'T8'} 分析失败`;
     dom.analysisMeta.textContent = error?.message || String(error);
   } finally {
     button.disabled = false;

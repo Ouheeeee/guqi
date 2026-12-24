@@ -11,7 +11,7 @@ import {
 } from './game.js?v=1.9.22';
 import { findSecondLineEyeShapes, describeEyeShape } from './eye-model.js?v=review3';
 import { chooseCanonicalMove } from './ai-common.js?v=review3';
-import { createT8Client } from './t8-client.js?v=claude14';
+import { createT8Client } from './t8-client.js?v=f18-1';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -87,6 +87,7 @@ let lastT8Win = null;
 let aiLevel = 'mcts';
 let t8Client = null;
 let t8WinrateClient = null;
+let winrateShown = false;
 function restartT8AnalyzeClient() {
   if (t8Client) { try { t8Client.terminate(); } catch (error) { /* ignore */ } }
   t8Client = createT8Client();
@@ -100,12 +101,20 @@ function showT8Unavailable() {
   if (dom.t8win) dom.t8win.hidden = true;
   if (dom.judge) dom.judge.hidden = true;
   if (dom.analyze) dom.analyze.hidden = true;
-  if (dom.verdict) dom.verdict.replaceChildren(makeElement('p', '', 'T8 本地桥接未连接；请先启动 scripts/t8-server.py --port 4194，再刷新页面。'));
+  if (dom.verdict) dom.verdict.replaceChildren(makeElement('p', '', '浏览器引擎未就绪，请刷新页面。'));
 }
 
 
 function otherColor(color) {
   return color === BLACK ? WHITE : BLACK;
+}
+
+function engineName() {
+  return source && source.size === 15 ? 'F18' : 'T8';
+}
+
+function winProbability(value) {
+  return 0.5 * (1 + Math.tanh(Number(value) || 0));
 }
 
 function stoneMarkup(color) {
@@ -178,7 +187,8 @@ function renderBoard() {
           cell.append(makeElement('span', `t8-actual-frame t8-actual-frame-${t8Best.side === BLACK ? 'black' : 'white'}`));
         }
       }
-      const label = isBest ? '，T8 实际下一手' : (t8Marks.has(index) ? `，T8 第${t8Marks.get(index)}选` : '');
+      const ename = engineName();
+      const label = isBest ? `，${ename} 实际下一手` : (t8Marks.has(index) ? `，${ename} 第${t8Marks.get(index)}选` : '');
       cell.setAttribute('aria-label', `${coordinateLabel(index, size)}，空位${label}`);
     }
   }
@@ -847,6 +857,7 @@ function showEstimate(estimateResult, note = '') {
 }
 
 function renderWinrate(data, partial) {
+  winrateShown = true;
   const n = data.blackWins + data.whiteWins + data.draws;
   if (!n) return;
   const bp = Math.round(data.blackWins / n * 100);
@@ -909,6 +920,65 @@ async function runT8Winrate({ auto = false } = {}) {
   }
 }
 
+async function runF18Winrate({ auto = false } = {}) {
+  if (!source || ended || source.size !== 15) return;
+  if (!auto && busy) return;
+  if (auto && busy) return;
+  abortWinrate();
+  const epoch = winrateEpoch;
+  const snapshotBoard = position.slice();
+  const snapshotTurn = turn;
+  const ctrl = { aborted: false, abort() { this.aborted = true; } };
+  winrateController = ctrl;
+  if (!auto) busy = true;
+  dom.t8win.disabled = true;
+  dom.verdict.replaceChildren(makeElement('p', '', 'F18 胜率分析中…'));
+  dom.winbar.hidden = true;
+  dom.meta.textContent = '';
+  if (!t8WinrateClient) t8WinrateClient = createT8Client();
+  const paint = (data, partial) => {
+    if (ctrl.aborted || epoch !== winrateEpoch || !data) return;
+    winrateShown = true;
+    const p = winProbability(data.value);
+    const bp = Math.round((snapshotTurn === BLACK ? p : 1 - p) * 100);
+    const wp = Math.max(0, 100 - bp);
+    dom.verdict.replaceChildren(makeElement('p', '', ''), makeElement('p', '', ''));
+    dom.verdict.children[0].innerHTML = `<strong class="is-estimate">F18 胜率分析</strong> · 黑 ${bp}% / 白 ${wp}%`;
+    dom.verdict.children[1].textContent = partial ? '快速结果 · 继续深算' : '分析完成';
+    dom.winbar.hidden = false;
+    dom.winBlack.style.width = `${bp}%`;
+    dom.winDraw.style.width = '0%';
+    dom.winWhite.style.width = `${wp}%`;
+    dom.meta.textContent = `F18 · 15 路 · ${data.work.toLocaleString()} 节点`;
+  };
+  try {
+    const quick = await t8WinrateClient.analyze(15, snapshotBoard, snapshotTurn, 80, 1);
+    if (ctrl.aborted || epoch !== winrateEpoch || !quick || quick.error) return;
+    paint(quick, true);
+    try {
+      const deep = await t8WinrateClient.analyze(15, snapshotBoard, snapshotTurn, 4400, 1);
+      if (ctrl.aborted || epoch !== winrateEpoch || !deep || deep.error) return;
+      paint(deep, false);
+    } catch (error) {
+      if (ctrl.aborted || epoch !== winrateEpoch) return;
+      const second = dom.verdict.children[1];
+      if (second) second.textContent = '快速结果 · 深算未完成';
+    }
+  } catch (e) {
+    if (epoch === winrateEpoch && !ctrl.aborted && e.name !== 'AbortError') dom.verdict.replaceChildren(makeElement('p', '', `F18 胜率失败：${e.message}`));
+  } finally {
+    if (epoch === winrateEpoch) {
+      if (!auto) busy = false;
+      dom.t8win.disabled = false;
+    }
+  }
+}
+
+function runWinrate(options = {}) {
+  if (source && source.size === 15) return runF18Winrate(options);
+  return runT8Winrate(options);
+}
+
 function updateTrialButtons() {
   if (dom.trialUndo) dom.trialUndo.hidden = trialMoves.length === 0;
   if (dom.trialClear) dom.trialClear.hidden = trialMoves.length === 0;
@@ -969,6 +1039,7 @@ function abortT8() {
 
 function abortWinrate() {
   winrateEpoch += 1;
+  winrateShown = false;
   if (winrateController) winrateController.abort();
   winrateController = null;
   if (t8WinrateClient) {
@@ -993,10 +1064,13 @@ function applyT8Top(data, ms) {
   const actualMove = t8Best ? t8Best.move : null;
   const top5 = topVisits.map((c) => ({ ...c }));
   t8Marks = new Map(topVisits.slice(0, 3).map((c, i) => [c.move, i + 1]));
-  dom.verdict.replaceChildren(makeElement('p', '', ''),
-    makeElement('p', '', ''));
-  dom.verdict.children[0].innerHTML = `<strong class="is-estimate">T8 选点</strong> · 访问数排序`;
-  dom.verdict.children[1].textContent = '';
+  const eng = engineName();
+  if (!winrateShown) {
+    dom.verdict.replaceChildren(makeElement('p', '', ''),
+      makeElement('p', '', ''));
+    dom.verdict.children[0].innerHTML = `<strong class="is-estimate">${eng} 选点</strong> · 访问数排序`;
+    dom.verdict.children[1].textContent = '';
+  }
   dom.candidates.replaceChildren();
   for (const [i, c] of top5.entries()) {
     const item = makeElement('div', 'lab-candidate');
@@ -1005,11 +1079,11 @@ function applyT8Top(data, ms) {
     item.append(makeElement('strong', '', `#${i + 1}`));
     dom.candidates.append(item);
   }
-  dom.meta.textContent = `T8 · ${data.work.toLocaleString()} 节点 · ${data.us} µs · ${source.size} 路 · ${ms}ms${data.exact ? ' · 精确' : ''}`;
+  if (!winrateShown) dom.meta.textContent = `${eng} · ${data.work.toLocaleString()} 节点 · ${data.us} µs · ${source.size} 路 · ${ms}ms${data.exact ? ' · 精确' : ''}`;
   renderBoard();
   if (autoWinPending) {
     autoWinPending = false;
-    runT8Winrate({ auto: true });
+    runWinrate({ auto: true });
   }
 }
 
@@ -1017,11 +1091,12 @@ function startT8Candidates() {
   if (!source || ended || busy) return;
   if (!t8Client) t8Client = createT8Client();
   abortT8();
+  winrateShown = false;
   const epoch = t8Epoch;
   t8Marks = new Map();
   renderBoard();
   dom.candidates.replaceChildren();
-  dom.verdict.replaceChildren(makeElement('p', '', 'T8 选点计算中…'));
+  dom.verdict.replaceChildren(makeElement('p', '', `${engineName()} 选点计算中…`));
   const stages = [20, 200, 800, 2000, 4000, 6000];
   const snapshot = position.slice();
   const sideSnap = turn;
@@ -1089,6 +1164,15 @@ async function runAnalysis({ judgeOnly = false } = {}) {
 function loadSource(nextSource) {
   if (aiMode) stopAiMode();
   source = nextSource;
+  const eng = nextSource.size === 15 ? 'F18' : 'T8';
+  if (dom.t8) dom.t8.textContent = `${eng} 选点`;
+  if (dom.t8win) dom.t8win.textContent = nextSource.size === 15 ? 'F18 胜率' : 'T8 胜率';
+  const kicker = document.querySelector('#labEngineKicker');
+  if (kicker) kicker.textContent = eng;
+  const caveat = document.querySelector('.lab-caveat');
+  if (caveat) caveat.textContent = nextSource.size === 15
+    ? 'AI 复盘 15 路使用 F18 浏览器引擎，胜率为 F18 5 秒分析。'
+    : 'AI 复盘 13 路使用 T8-trust 浏览器引擎。';
   step = nextSource.history.length;
   position = nextSource.start.slice();
   dom.source.textContent = nextSource.title;
@@ -1586,7 +1670,7 @@ dom.slider.addEventListener('input', () => setStep(Number(dom.slider.value)));
 dom.judge.addEventListener('click', () => runAnalysis({ judgeOnly: true }));
 dom.analyze.addEventListener('click', () => runAnalysis({ judgeOnly: false }));
 dom.t8.addEventListener('click', startBoardAnalysis);
-dom.t8win.addEventListener('click', () => runT8Winrate());
+dom.t8win.addEventListener('click', () => runWinrate());
 dom.trialUndo.addEventListener('click', undoTrial);
 dom.trialClear.addEventListener('click', clearTrial);
 

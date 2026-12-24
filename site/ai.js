@@ -9,7 +9,7 @@ import {
   formatNumber,
   judgeScores,
 } from './game.js?v=1.9.22';
-import { createT8Client } from './t8-client.js?v=claude14';
+import { createT8Client } from './t8-client.js?v=f18-1';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -19,6 +19,9 @@ const dom = {
   size: $('#aiSize'),
   side: $('#aiSide'),
   levelHint: $('#aiLevelHint'),
+  lead: $('#aiLead'),
+  engineName: $('#aiEngineName'),
+  footerEngine: $('#aiFooterEngine'),
   newGame: $('#aiNew'),
   undo: $('#aiUndo'),
   tryBtn: $('#aiTry'),
@@ -65,6 +68,19 @@ const state = {
 
 function otherColor(color) {
   return color === BLACK ? WHITE : BLACK;
+}
+
+function engineName(size = state.size) {
+  return size === 15 ? 'F18' : 'T8-trust';
+}
+
+function syncEngineLabels() {
+  const eng = engineName();
+  const label = `${eng} · 浏览器引擎`;
+  if (dom.levelHint) dom.levelHint.textContent = label;
+  if (dom.lead) dom.lead.textContent = label;
+  if (dom.engineName) dom.engineName.textContent = eng;
+  if (dom.footerEngine) dom.footerEngine.textContent = label;
 }
 
 function tryNextColor() {
@@ -142,6 +158,7 @@ function render() {
 }
 
 function renderInfo() {
+  const eng = engineName();
   const board = viewBoard();
   const turn = state.tryMode ? tryNextColor() : state.turn;
   const analysis = analyzeGroups(board, state.size);
@@ -167,12 +184,12 @@ function renderInfo() {
     text = state.tryMoves.length ? `试下 · 已摆 ${state.tryMoves.length} 手` : '点击空格开始试下';
     cls = 'is-human';
   } else if (!t8Available) {
-    phase = 'T8 未连接';
-    text = 'T8 本地桥接未连接，AI 无法落子';
+    phase = `${eng} 未连接`;
+    text = '浏览器引擎未连接，AI 无法落子';
     cls = 'is-ended';
   } else if (state.failed) {
-    phase = 'T8 请求失败';
-    text = 'T8 没有返回落点，请重新开局';
+    phase = `${eng} 请求失败`;
+    text = `${eng} 没有返回落点，请重新开局`;
     cls = 'is-ended';
   } else if (state.ended) {
     phase = '终局 · 精确计分';
@@ -180,16 +197,16 @@ function renderInfo() {
     resultText = `${result.winner === BLACK ? '黑胜' : '白胜'}`;
     cls = 'is-ended';
   } else if (state.thinking) {
-    phase = 'T8 思考中…';
-    text = 'T8-trust 思考中…';
+    phase = `${eng} 思考中…`;
+    text = `${eng} 思考中…`;
     cls = 'is-thinking';
   } else if (state.turn === state.human) {
     phase = '轮到你落子';
     text = '轮到你落子';
     cls = 'is-human';
   } else {
-    phase = 'T8 行棋';
-    text = 'T8 准备落子…';
+    phase = `${eng} 行棋`;
+    text = `${eng} 准备落子…`;
   }
   dom.status.textContent = text;
   dom.statusBox.className = `ai-status-box ${cls}`;
@@ -269,6 +286,7 @@ function newGame() {
   state.tryMode = false;
   state.tryMoves = [];
   state.startedAt = Date.now();
+  syncEngineLabels();
   dom.result.textContent = '';
   buildBoard(size);
   render();
@@ -310,7 +328,7 @@ function saveRecord() {
     size: state.size, komi: KOMMI, phase: stateRec.phase, moves: state.history.length,
     winner: result?.winner ?? null, reason: state.ended ? 'board-full' : null,
     roomCode: null, createdAt: state.startedAt, updatedAt: Date.now(),
-    ai: 'T8-trust', humanColor: state.human, aiColor: otherColor(state.human),
+    ai: engineName(), humanColor: state.human, aiColor: otherColor(state.human),
     state: stateRec,
   };
   const doc = { format: 'guqi-records-v1', scope: 'single', exportedAt: new Date().toISOString(), games: [game] };
@@ -379,5 +397,4 @@ dom.board.addEventListener('click', handleBoardClick);
 dom.size.addEventListener('change', newGame);
 dom.side.addEventListener('change', newGame);
 
-dom.levelHint.textContent = 'T8-trust · 浏览器引擎';
 newGame();

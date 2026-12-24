@@ -1,4 +1,5 @@
-import { Context, Policy, Value, T8Engine } from './t8-engine.js?v=claude14';
+import { Context, Policy, Value, T8Engine } from './t8-engine.js?v=f18-1';
+import { RootSpatial, InnerPolicy } from './f18-engine.js?v=f18-1';
 
 const engines = new Map();
 let loading = new Map();
@@ -35,12 +36,21 @@ async function fetchPolicy(size) {
   }
 }
 
+async function fetchExtras(size) {
+  if (size !== 15) return null;
+  const [rb, ib] = await Promise.all([
+    fetchWeights('long-ring-173.f32'),
+    fetchWeights('inner-512.f32'),
+  ]);
+  return { spatial: new RootSpatial(rb), inner: new InnerPolicy(ib) };
+}
+
 async function getEngine(size) {
   if (engines.has(size)) return engines.get(size);
   if (!loading.has(size)) {
     loading.set(size, (async () => {
-      const [policy, vb] = await Promise.all([fetchPolicy(size), fetchWeights('t8trust')]);
-      const engine = new T8Engine(new Context(size), policy, new Value(vb));
+      const [policy, vb, extras] = await Promise.all([fetchPolicy(size), fetchWeights('t8trust'), fetchExtras(size)]);
+      const engine = new T8Engine(new Context(size), policy, new Value(vb), extras);
       engines.set(size, engine);
       return engine;
     })());
