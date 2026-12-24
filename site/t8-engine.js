@@ -210,7 +210,8 @@ export class Tree {
     this.nodes = [];
     this.edges = [];
     this.maxNodes = capacity;
-    this.maxEdges = Math.min(3000000, capacity * c.m);
+    this.maxEdges = Math.min(extras ? 16000000 : 3000000, capacity * c.m);
+    this.maxChildren = extras ? 64 : 225;
   }
   add(s, side, absolute, rng, isRoot = false) {
     const cfg = this.cfg;
@@ -223,33 +224,42 @@ export class Tree {
       return this.nodes.length - 1;
     }
     const off = rng.below(m);
-    let mx = -1e30;
-    let maxd = -1e30;
+    const cand = [];
     for (let j = 0; j < m; j += 1) {
       const a = s.e[(j + off) % m];
       const del = this.v.delta(this.c, s, a, side);
       const d = sign * del;
       const ring = isRoot && this.rootRingBias ? this.rootRingBias[a] : 0;
       const z = cfg.wp * this.p.q[side][s.patch[a]] + cfg.wd * d + ring;
-      this.edges.push({ prior: z, delta: del, a, child: -1 });
-      if (z > mx) mx = z;
-      if (d > maxd) maxd = d;
+      cand.push({ a, del, d, z });
+    }
+    const chosen = isRoot || m <= this.maxChildren
+      ? cand
+      : cand.slice().sort((x, y) => y.z - x.z).slice(0, this.maxChildren);
+    const count = chosen.length;
+    let mx = -1e30;
+    let maxd = -1e30;
+    for (let j = 0; j < count; j += 1) {
+      const c = chosen[j];
+      this.edges.push({ prior: c.z, delta: c.del, a: c.a, child: -1 });
+      if (c.z > mx) mx = c.z;
+      if (c.d > maxd) maxd = c.d;
     }
     let sum = 0;
-    for (let i = base; i < base + m; i += 1) {
+    for (let i = base; i < base + count; i += 1) {
       const e = this.edges[i];
       e.prior = Math.exp(e.prior - mx);
       sum += e.prior;
     }
-    for (let i = base; i < base + m; i += 1) {
+    for (let i = base; i < base + count; i += 1) {
       const e = this.edges[i];
-      e.prior = e.prior * ((1 - cfg.uniform) / sum) + cfg.uniform / m;
+      e.prior = e.prior * ((1 - cfg.uniform) / sum) + cfg.uniform / count;
     }
-    if (!isRoot && this.inner && this.inner.eligible) this.inner.adjustEdges(this.edges, base, m, s, side);
+    if (!isRoot && this.inner && this.inner.eligible) this.inner.adjustEdges(this.edges, base, count, s, side);
     const staticV = sign * (absolute - 0.5) - this.v.bias;
     const afterV = sign * (absolute - 0.5) + maxd + this.v.bias;
     const leaf = (1 - cfg.mix) * staticV + cfg.mix * afterV;
-    this.nodes.push({ sum: leaf, visits: 1, first: base, count: m });
+    this.nodes.push({ sum: leaf, visits: 1, first: base, count });
     return this.nodes.length - 1;
   }
   search(root, side, seed, cap, deadline = 0) {
@@ -344,7 +354,7 @@ export class T8Engine {
     this.policy = policy;
     this.value = value;
     this.extras = extras;
-    this.capacity = 40000;
+    this.capacity = extras ? 200000 : 40000;
   }
   analyze(board, turn, ms = 600, seed = 1) {
     const c = this.context;
