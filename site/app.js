@@ -26,7 +26,7 @@ import {
   undoMove,
   colorName,
 } from './game.js?v=1.9.20';
-import { createT8Client } from './t8-client.js?v=f18-5';
+import { createT8Client } from './t8-client.js?v=f18-7';
 import {
   accountUrl,
   getSavedGame,
@@ -1185,7 +1185,7 @@ async function handleAnalyze() {
   dom.analysisCandidates.replaceChildren();
   await new Promise((resolve) => window.setTimeout(resolve, 20));
   try {
-    const eng = game.size === 15 ? 'F18' : 'T8';
+    const eng = 'F18';
     const board = tryMode ? tryBoard() : game.board;
     const turn = tryMode ? nextTryColor() : game.turn;
     const [ana, win] = await Promise.all([
@@ -1226,7 +1226,7 @@ async function handleAnalyze() {
     }
   } catch (error) {
     dom.analysisBody.hidden = false;
-    dom.analysisVerdict.textContent = `${game.size === 15 ? 'F18' : 'T8'} 分析失败`;
+    dom.analysisVerdict.textContent = 'F18 分析失败';
     dom.analysisMeta.textContent = error?.message || String(error);
   } finally {
     button.disabled = false;

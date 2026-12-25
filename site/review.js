@@ -11,7 +11,7 @@ import {
 } from './game.js?v=1.9.22';
 import { findSecondLineEyeShapes, describeEyeShape } from './eye-model.js?v=review3';
 import { chooseCanonicalMove } from './ai-common.js?v=review3';
-import { createT8Client } from './t8-client.js?v=f18-5';
+import { createT8Client } from './t8-client.js?v=f18-7';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -110,7 +110,7 @@ function otherColor(color) {
 }
 
 function engineName() {
-  return source && source.size === 15 ? 'F18' : 'T8';
+  return 'F18';
 }
 
 function winProbability(value) {
@@ -921,7 +921,7 @@ async function runT8Winrate({ auto = false } = {}) {
 }
 
 async function runF18Winrate({ auto = false } = {}) {
-  if (!source || ended || source.size !== 15) return;
+  if (!source || ended) return;
   if (!auto && busy) return;
   if (auto && busy) return;
   abortWinrate();
@@ -949,14 +949,14 @@ async function runF18Winrate({ auto = false } = {}) {
     dom.winBlack.style.width = `${bp}%`;
     dom.winDraw.style.width = '0%';
     dom.winWhite.style.width = `${wp}%`;
-    dom.meta.textContent = `F18 · 15 路 · ${data.work.toLocaleString()} 节点`;
+    dom.meta.textContent = `F18 · ${source.size} 路 · ${data.work.toLocaleString()} 节点`;
   };
   try {
-    const quick = await t8WinrateClient.analyze(15, snapshotBoard, snapshotTurn, 80, 1);
+    const quick = await t8WinrateClient.analyze(source.size, snapshotBoard, snapshotTurn, 80, 1);
     if (ctrl.aborted || epoch !== winrateEpoch || !quick || quick.error) return;
     paint(quick, true);
     try {
-      const deep = await t8WinrateClient.analyze(15, snapshotBoard, snapshotTurn, 4400, 1);
+      const deep = await t8WinrateClient.analyze(source.size, snapshotBoard, snapshotTurn, 4400, 1);
       if (ctrl.aborted || epoch !== winrateEpoch || !deep || deep.error) return;
       paint(deep, false);
     } catch (error) {
@@ -975,8 +975,7 @@ async function runF18Winrate({ auto = false } = {}) {
 }
 
 function runWinrate(options = {}) {
-  if (source && source.size === 15) return runF18Winrate(options);
-  return runT8Winrate(options);
+  return runF18Winrate(options);
 }
 
 function updateTrialButtons() {
@@ -1164,15 +1163,13 @@ async function runAnalysis({ judgeOnly = false } = {}) {
 function loadSource(nextSource) {
   if (aiMode) stopAiMode();
   source = nextSource;
-  const eng = nextSource.size === 15 ? 'F18' : 'T8';
+  const eng = 'F18';
   if (dom.t8) dom.t8.textContent = `${eng} 选点`;
-  if (dom.t8win) dom.t8win.textContent = nextSource.size === 15 ? 'F18 胜率' : 'T8 胜率';
+  if (dom.t8win) dom.t8win.textContent = `${eng} 胜率`;
   const kicker = document.querySelector('#labEngineKicker');
   if (kicker) kicker.textContent = eng;
   const caveat = document.querySelector('.lab-caveat');
-  if (caveat) caveat.textContent = nextSource.size === 15
-    ? 'AI 复盘 15 路使用 F18 浏览器引擎，胜率为 F18 5 秒分析。'
-    : 'AI 复盘 13 路使用 T8-trust 浏览器引擎。';
+  if (caveat) caveat.textContent = `AI 复盘 ${nextSource.size} 路使用 F18 浏览器引擎，胜率为 F18 5 秒分析。`;
   step = nextSource.history.length;
   position = nextSource.start.slice();
   dom.source.textContent = nextSource.title;

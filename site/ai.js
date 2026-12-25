@@ -9,7 +9,7 @@ import {
   formatNumber,
   judgeScores,
 } from './game.js?v=1.9.22';
-import { createT8Client } from './t8-client.js?v=f18-6';
+import { createT8Client } from './t8-client.js?v=f18-7';
 
 const $ = (selector) => document.querySelector(selector);
 const dom = {
@@ -71,7 +71,7 @@ function otherColor(color) {
 }
 
 function engineName(size = state.size) {
-  return size === 15 ? 'F18' : 'T8-trust';
+  return 'F18';
 }
 
 function syncEngineLabels() {

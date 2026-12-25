@@ -1,5 +1,5 @@
-import { Context, Policy, Value, T8Engine } from './t8-engine.js?v=f18-5';
-import { RootSpatial, InnerPolicy } from './f18-engine.js?v=f18-5';
+import { Context, Policy, Value, T8Engine } from './t8-engine.js?v=f18-7';
+import { RootSpatial, InnerPolicy } from './f18-engine.js?v=f18-7';
 
 const engines = new Map();
 let loading = new Map();
@@ -27,22 +27,23 @@ async function fetchWeights(name) {
 
 async function fetchPolicy(size) {
   const base = new URL('./t8/', import.meta.url);
+  // F18 uses the same 15x15 policy table for both 13x13 and 15x15.
   try {
-    const r = await fetch(new URL(`net-g8-${size}.q8.gz`, base), { cache: 'force-cache' });
+    const r = await fetch(new URL('net-g8-15.q8.gz', base), { cache: 'force-cache' });
     if (!r.ok) throw new Error('q8 missing');
     return Policy.fromQuantized(await gunzip(await r.arrayBuffer()));
   } catch (error) {
-    return Policy.fromBuffer(await fetchWeights(`net-g8-${size}`), size);
+    return Policy.fromBuffer(await fetchWeights('net-g8-15'), 15);
   }
 }
 
 async function fetchExtras(size) {
-  if (size !== 15) return null;
+  if (size !== 13 && size !== 15) return null;
   const [rb, ib] = await Promise.all([
     fetchWeights('long-ring-173.f32'),
     fetchWeights('inner-512.f32'),
   ]);
-  return { spatial: new RootSpatial(rb), inner: new InnerPolicy(ib) };
+  return { spatial: new RootSpatial(rb, size), inner: new InnerPolicy(ib, size) };
 }
 
 async function getEngine(size) {
